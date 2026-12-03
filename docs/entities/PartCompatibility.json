@@ -1,0 +1,26 @@
+{
+  "description": "부품 사이의 연결. relation 없음/compatible=상호 호환, sibling=형제(자매) 부품, dependency=의존(part_key_a 가 part_key_b 를 필요로 함).",
+  "name": "PartCompatibility",
+  "properties": {
+    "part_key_a": {
+      "type": "string"
+    },
+    "part_key_b": {
+      "type": "string"
+    },
+    "relation": {
+      "description": "연결 종류 (없으면 상호 호환)",
+      "enum": [
+        "compatible",
+        "sibling",
+        "dependency"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "part_key_a",
+    "part_key_b"
+  ],
+  "type": "object"
+}

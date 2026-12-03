@@ -1,0 +1,45 @@
+{
+  "name": "ReturnItem",
+  "type": "object",
+  "properties": {
+    "return_date": {
+      "type": "string"
+    },
+    "source_purchase_id": {
+      "type": "string"
+    },
+    "source_purchase_date": {
+      "type": "string"
+    },
+    "part_key": {
+      "type": "string"
+    },
+    "vendor_name": {
+      "type": "string"
+    },
+    "part_no": {
+      "type": "string"
+    },
+    "manufacturer": {
+      "type": "string"
+    },
+    "product_name": {
+      "type": "string"
+    },
+    "memo": {
+      "type": "string"
+    },
+    "quantity": {
+      "type": "number"
+    },
+    "unit_price": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "return_date",
+    "source_purchase_id",
+    "vendor_name",
+    "quantity"
+  ]
+}

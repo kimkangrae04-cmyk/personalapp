@@ -1,0 +1,71 @@
+{
+  "description": "매뉴얼 (작업 종류·발주 규칙 등)",
+  "name": "Manual",
+  "properties": {
+    "body": {
+      "description": "본문",
+      "type": "string"
+    },
+    "kind": {
+      "description": "매뉴얼 종류 (작업 종류, 발주 규칙(大) 등)",
+      "type": "string"
+    },
+    "parts": {
+      "description": "작업에 들어가는 부품",
+      "items": {
+        "properties": {
+          "manufacturer": {
+            "type": "string"
+          },
+          "necessity": {
+            "description": "required | likely | conditional | unneeded",
+            "type": "string"
+          },
+          "part_key": {
+            "type": "string"
+          },
+          "part_no": {
+            "type": "string"
+          },
+          "photo_url": {
+            "description": "매뉴얼에서 보일 사진 (비우면 부품 대표 사진)",
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "safety_stock": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "summary": {
+      "description": "한 줄 요약",
+      "type": "string"
+    },
+    "title": {
+      "description": "제목",
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    },
+    "work_type": {
+      "description": "작업 종류 매뉴얼의 작업 이름 (보링 등)",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind"
+  ],
+  "type": "object"
+}

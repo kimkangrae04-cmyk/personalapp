@@ -1,0 +1,35 @@
+{
+  "description": "부품 목록에서 직접 만든 부품(매입 전에 미리 등록)",
+  "name": "ManualPart",
+  "properties": {
+    "manufacturer": {
+      "description": "제조사",
+      "type": "string"
+    },
+    "memo": {
+      "description": "비고",
+      "type": "string"
+    },
+    "oem_manufacturer": {
+      "description": "정품(OEM) 제조사",
+      "type": "string"
+    },
+    "oem_part_nos": {
+      "description": "정품(OEM) 부품 번호 (맨 앞이 대표)",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "part_no": {
+      "description": "품번",
+      "type": "string"
+    },
+    "product_name": {
+      "description": "제품명",
+      "type": "string"
+    }
+  },
+  "type": "object",
+  "required": []
+}

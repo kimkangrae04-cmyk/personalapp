@@ -1,0 +1,34 @@
+{
+  "description": "부품 분류 목록: 부품 종류(type) · 장착 부위(system)",
+  "name": "PartFacet",
+  "properties": {
+    "keywords": {
+      "description": "자동 제안 키워드",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "kind": {
+      "description": "분류 구분",
+      "enum": [
+        "type",
+        "system"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "이름",
+      "type": "string"
+    },
+    "sort_order": {
+      "description": "순서",
+      "type": "number"
+    }
+  },
+  "required": [
+    "kind",
+    "name"
+  ],
+  "type": "object"
+}

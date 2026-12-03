@@ -1,0 +1,39 @@
+{
+  "description": "부품별 스펙 (방향·적용 배기 규제 등)",
+  "name": "PartSpec",
+  "properties": {
+    "part_key": {
+      "description": "부품 식별 키 (partKey)",
+      "type": "string"
+    },
+    "specs": {
+      "description": "스펙 목록",
+      "items": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "updated_at": {
+      "description": "스펙을 바꾼 시각",
+      "type": "string"
+    }
+  },
+  "required": [
+    "part_key"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,68 @@
+{
+  "name": "PurchaseItem",
+  "properties": {
+    "confirmed_at": {
+      "type": "string"
+    },
+    "manufacturer": {
+      "description": "제조사",
+      "type": "string"
+    },
+    "memo": {
+      "description": "비고",
+      "type": "string"
+    },
+    "oem_manufacturer": {
+      "description": "정품 OEM 제조사 (선택)",
+      "type": "string"
+    },
+    "oem_part_no": {
+      "description": "정품 OEM 부품번호 (대표, 선택)",
+      "type": "string"
+    },
+    "oem_part_nos": {
+      "description": "정품 OEM 부품번호 전체 (맨 앞이 대표)",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "part_no": {
+      "description": "품번",
+      "type": "string"
+    },
+    "product_name": {
+      "description": "제품명",
+      "type": "string"
+    },
+    "purchase_date": {
+      "description": "매입 날짜 (YYYY-MM-DD)",
+      "type": "string"
+    },
+    "purchase_status": {
+      "description": "매입 예정 또는 매입 확인 상태",
+      "enum": [
+        "planned",
+        "confirmed"
+      ],
+      "type": "string"
+    },
+    "quantity": {
+      "description": "수량",
+      "type": "number"
+    },
+    "unit_price": {
+      "description": "단가",
+      "type": "number"
+    },
+    "vendor_name": {
+      "description": "거래처명",
+      "type": "string"
+    }
+  },
+  "required": [
+    "purchase_date",
+    "vendor_name"
+  ],
+  "type": "object"
+}

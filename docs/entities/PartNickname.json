@@ -1,0 +1,24 @@
+{
+  "description": "부품 닉네임 (현장에서 부르는 이름)",
+  "name": "PartNickname",
+  "properties": {
+    "nicknames": {
+      "description": "닉네임 목록",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "part_key": {
+      "description": "부품 식별 키 (partKey)",
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "part_key"
+  ],
+  "type": "object"
+}

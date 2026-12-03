@@ -1,0 +1,48 @@
+{
+  "description": "카트 프리셋 (주기적으로 점검할 부품 묶음)",
+  "name": "CartPreset",
+  "properties": {
+    "items": {
+      "description": "카트 순서대로 담은 부품",
+      "items": {
+        "properties": {
+          "manufacturer": {
+            "type": "string"
+          },
+          "memo": {
+            "type": "string"
+          },
+          "oem_part_no": {
+            "type": "string"
+          },
+          "part_key": {
+            "type": "string"
+          },
+          "part_no": {
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "name": {
+      "description": "프리셋 이름",
+      "type": "string"
+    },
+    "updated_at": {
+      "description": "마지막으로 바꾼 시각",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "type": "object"
+}

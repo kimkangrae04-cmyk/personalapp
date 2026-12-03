@@ -1,0 +1,15 @@
+{
+  "name": "Manufacturer",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "memo": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name"
+  ]
+}

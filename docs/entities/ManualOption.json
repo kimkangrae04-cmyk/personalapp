@@ -1,0 +1,18 @@
+{
+  "description": "매뉴얼 선택지 (직접 입력한 매뉴얼 종류·작업 종류)",
+  "name": "ManualOption",
+  "properties": {
+    "group": {
+      "description": "kind(매뉴얼 종류) | work_type(작업 종류)",
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "group",
+    "name"
+  ],
+  "type": "object"
+}

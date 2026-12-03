@@ -1,0 +1,21 @@
+{
+  "description": "부품별 필요 수량 (정기 재고 점검 양식의 필요 재고)",
+  "name": "PartStockNeed",
+  "properties": {
+    "part_key": {
+      "description": "부품 식별 키 (partKey)",
+      "type": "string"
+    },
+    "quantity": {
+      "description": "필요 수량",
+      "type": "number"
+    },
+    "updated_at": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "part_key"
+  ],
+  "type": "object"
+}

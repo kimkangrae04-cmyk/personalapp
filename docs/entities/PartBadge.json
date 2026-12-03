@@ -1,0 +1,24 @@
+{
+  "description": "부품 배지 (oem: 1티어 · 정품급 품질)",
+  "name": "PartBadge",
+  "properties": {
+    "badges": {
+      "description": "붙은 배지 (예: oem)",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "part_key": {
+      "description": "부품 식별 키 (partKey)",
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "part_key"
+  ],
+  "type": "object"
+}

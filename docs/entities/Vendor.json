@@ -1,0 +1,17 @@
+{
+  "name": "Vendor",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "거래처명"
+    },
+    "memo": {
+      "type": "string",
+      "description": "메모"
+    }
+  },
+  "required": [
+    "name"
+  ]
+}

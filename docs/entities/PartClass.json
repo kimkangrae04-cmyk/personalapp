@@ -1,0 +1,29 @@
+{
+  "description": "부품별 분류: 부품 종류 하나 + 장착 부위 여러 개 (이름으로 저장)",
+  "name": "PartClass",
+  "properties": {
+    "part_key": {
+      "description": "부품 식별 키 (partKey)",
+      "type": "string"
+    },
+    "system_names": {
+      "description": "장착 부위",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "type_name": {
+      "description": "부품 종류",
+      "type": "string"
+    },
+    "updated_at": {
+      "description": "분류를 바꾼 시각",
+      "type": "string"
+    }
+  },
+  "required": [
+    "part_key"
+  ],
+  "type": "object"
+}

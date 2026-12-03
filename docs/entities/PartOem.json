@@ -1,0 +1,28 @@
+{
+  "description": "부품별 정품(OEM) 부품 번호 목록. 맨 앞이 대표 번호.",
+  "name": "PartOem",
+  "properties": {
+    "numbers": {
+      "description": "정품 부품 번호 (맨 앞이 대표)",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "part_key": {
+      "description": "부품 식별 키 (partKey)",
+      "type": "string"
+    },
+    "removed": {
+      "description": "매입 기록에는 있지만 목록에서 뺀 번호",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "part_key"
+  ],
+  "type": "object"
+}

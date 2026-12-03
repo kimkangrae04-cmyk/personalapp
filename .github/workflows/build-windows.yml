@@ -1,0 +1,45 @@
+# 윈도우 설치 파일 만들기 + 새 버전 올리기
+# main 에 올릴 때마다:
+#   1) 버전을 1.0.<실행 번호> 로 정하고
+#   2) 설치 파일(TradeManager-Setup-버전.exe)을 만들어
+#   3) GitHub Releases 에 새 버전으로 올린다. 설치된 프로그램은 여기서 새 버전을 찾아 스스로 업데이트한다.
+name: Build Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - name: 버전 정하기
+        shell: bash
+        run: npm version "1.0.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+      - name: 설치 파일 만들고 Releases 에 올리기
+        run: npm run release:win
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trade-manager-windows
+          path: release/*.exe
+          if-no-files-found: error
+          retention-days: 14

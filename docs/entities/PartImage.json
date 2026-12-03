@@ -1,0 +1,22 @@
+{
+  "name": "PartImage",
+  "properties": {
+    "extra": {
+      "description": "true면 대표 사진 후보가 아닌 추가 사진(매뉴얼 등에서 올린 사진)",
+      "type": "boolean"
+    },
+    "file_url": {
+      "description": "미리보기 사진 URL",
+      "type": "string"
+    },
+    "part_key": {
+      "description": "부품 식별 키 (partKey)",
+      "type": "string"
+    }
+  },
+  "required": [
+    "part_key",
+    "file_url"
+  ],
+  "type": "object"
+}

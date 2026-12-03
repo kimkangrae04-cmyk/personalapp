@@ -1,0 +1,26 @@
+{
+  "description": "부품 설명 (부품 상세에서 쓰는 메모)",
+  "name": "PartNote",
+  "properties": {
+    "description": {
+      "description": "부품 설명",
+      "type": "string"
+    },
+    "part_key": {
+      "description": "부품 식별 키 (partKey)",
+      "type": "string"
+    },
+    "purpose": {
+      "description": "이 부품이 왜(어디에) 필요한지",
+      "type": "string"
+    },
+    "updated_at": {
+      "description": "설명을 바꾼 시각",
+      "type": "string"
+    }
+  },
+  "required": [
+    "part_key"
+  ],
+  "type": "object"
+}
