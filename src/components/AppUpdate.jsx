@@ -36,7 +36,7 @@ function describe(s) {
   switch (s.status) {
     case 'dev': return '개발용 실행이라 업데이트를 확인하지 않습니다.';
     case 'checking': return '새 버전을 확인하는 중…';
-    case 'latest': return '최신 버전입니다.';
+    case 'latest': return s.checkedAt ? `최신 버전입니다. (${new Date(s.checkedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}에 확인)` : '최신 버전입니다.';
     case 'downloading': return `새 버전 ${s.next || ''} 받는 중… ${s.percent ? s.percent + '%' : ''}`;
     case 'ready': return `새 버전 ${s.next}을(를) 받아 두었습니다. 다시 시작하면 설치됩니다.`;
     case 'error': return s.error || '업데이트를 확인하지 못했습니다.';
