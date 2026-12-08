@@ -72,7 +72,7 @@ export default function NewPurchase() {
   return (
     <div className="space-y-6 pb-4">
       <div>
-        <Link to="/" className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#6B7684] transition hover:text-[#13406E]">
+        <Link to="/history" className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#6B7684] transition hover:text-[#13406E]">
           <ArrowLeft className="h-3.5 w-3.5" /> 매입 내역
         </Link>
         <h1 className="mt-3 text-[26px] font-semibold tracking-[-0.02em]">새 매입일 등록</h1>

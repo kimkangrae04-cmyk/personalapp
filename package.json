@@ -11,7 +11,7 @@
     "dev": "vite",
     "build": "vite build",
     "start": "npm run build && electron .",
-    "test": "node test/store.test.cjs && node test/import.test.cjs && node test/functions.test.mjs",
+    "test": "node test/store.test.cjs && node test/import.test.cjs && node test/functions.test.mjs && node test/purchase-stats.test.mjs",
     "lint": "eslint . --quiet",
     "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never",
     "dist:dir": "npm run build && electron-builder --dir",

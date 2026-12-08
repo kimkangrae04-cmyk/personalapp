@@ -22,6 +22,7 @@ import Cart from '@/pages/Cart';
 import Manuals from '@/pages/Manuals';
 import ManualDetail from '@/pages/ManualDetail';
 import QuickWidget from '@/pages/QuickWidget';
+import PurchaseStats from '@/pages/PurchaseStats';
 import NameConflictHost from '@/components/NameConflictHost';
 import { useLocation } from 'react-router-dom';
 
@@ -29,7 +30,8 @@ function AppRoutes() {
   return (
     <Routes>
       <Route element={<AppLayout />}>
-        <Route path="/" element={<PurchaseHistory />} />
+        <Route path="/" element={<PurchaseStats />} />
+        <Route path="/history" element={<PurchaseHistory />} />
         <Route path="/new" element={<NewPurchase />} />
         <Route path="/history/:date" element={<PurchaseDateDetail />} />
         <Route path="/vendors" element={<Vendors />} />
