@@ -23,5 +23,17 @@ contextBridge.exposeInMainWorld('tmLocal', {
     install: () => ipcRenderer.invoke('update:install'),
     onStatus: (cb) => { const h = (_e, s) => cb(s); ipcRenderer.on('update:status', h); return () => ipcRenderer.removeListener('update:status', h); },
   },
+  widget: {
+    state: () => ipcRenderer.invoke('widget:state'),
+    show: () => ipcRenderer.invoke('widget:show'),
+    hide: () => ipcRenderer.invoke('widget:hide'),
+    pin: (on) => ipcRenderer.invoke('widget:pin', on),
+    onShown: (cb) => { const h = () => cb(); ipcRenderer.on('widget:shown', h); return () => ipcRenderer.removeListener('widget:shown', h); },
+  },
+  showMain: (route) => ipcRenderer.invoke('main:show', route),
+  onNavigate: (cb) => { const h = (_e, route) => cb(route); ipcRenderer.on('navigate', h); return () => ipcRenderer.removeListener('navigate', h); },
+  onDbChanged: (cb) => { const h = (_e, info) => cb(info); ipcRenderer.on('db:changed', h); return () => ipcRenderer.removeListener('db:changed', h); },
+  saveLedgerDays: (opts) => ipcRenderer.invoke('ledger:saveDays', opts),
+  openSaved: (p, opts) => ipcRenderer.invoke('openSaved', p, opts),
   onImportProgress: (cb) => { const h = (_e, text) => cb(text); ipcRenderer.on('import:progress', h); return () => ipcRenderer.removeListener('import:progress', h); },
 });

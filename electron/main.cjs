@@ -8,6 +8,7 @@ const { importData, buildBackup, fileNameFor, FILE_SCHEME } = require('./importe
 const functions = require('./functions/index.cjs');
 const { createTemplates } = require('./templates.cjs');
 const { setupUpdater } = require('./updater.cjs');
+const { createWidgetHost } = require('./widget.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'tmfile', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -21,6 +22,10 @@ let filesDir = '';
 let dataDir = '';
 let backupDir = '';
 let templates = null;
+let widgetHost = null;
+let quitting = false;
+// 이 세션에서 저장한 엑셀 파일만 열어 준다(아무 경로나 열지 않게)
+const savedPaths = new Set();
 
 function paths() {
   const root = app.getPath('userData');
@@ -51,12 +56,17 @@ async function fetchBytes(url) {
   return { mime: (res.headers.get('content-type') || '').split(';')[0], bytes: Buffer.from(await res.arrayBuffer()) };
 }
 
+const WRITES = new Set(['create', 'bulkCreate', 'update', 'delete', 'deleteMany']);
+
 function registerIpc() {
   // 저장소: 예전 Base44 entities API 와 같은 모양
   ipcMain.handle('db', (_e, method, entity, ...args) => {
     const allowed = ['filter', 'list', 'get', 'create', 'bulkCreate', 'update', 'delete', 'deleteMany', 'aggregate'];
     if (!allowed.includes(method)) throw new Error('지원하지 않는 기능: ' + method);
-    return store[method](entity, ...args);
+    const result = store[method](entity, ...args);
+    // 다른 창(본 창 ↔ 빠른 매입 위젯)에 바뀐 표를 알린다
+    if (WRITES.has(method)) for (const w of BrowserWindow.getAllWindows()) if (w.webContents !== _e.sender && !w.isDestroyed()) w.webContents.send('db:changed', { entity, method });
+    return result;
   });
   ipcMain.handle('db:names', () => store.names());
   ipcMain.handle('db:count', () => Object.fromEntries(store.names().map((n) => [n, store.table(n).length])));
@@ -120,11 +130,74 @@ function registerIpc() {
     return { path: r.filePath };
   });
 
+  // ── 빠른 매입 위젯 ──
+  ipcMain.handle('widget:state', () => widgetHost.state());
+  ipcMain.handle('widget:hide', () => widgetHost.hide());
+  ipcMain.handle('widget:show', () => widgetHost.show());
+  ipcMain.handle('widget:pin', (_e, on) => widgetHost.setPinned(on));
+  ipcMain.handle('main:show', (_e, route) => { showMain(typeof route === 'string' ? route : ''); });
+
+  // 일별 매입 양식(매입 내역 엑셀)을 날짜마다 한 파일씩 저장. 하루면 파일 위치를, 여러 날이면 폴더를 묻는다.
+  ipcMain.handle('ledger:saveDays', async (e, { dates, colorInk = true, showUnitPrice = true } = {}) => {
+    const days = [...new Set((dates || []).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))].sort();
+    if (!days.length) throw new Error('날짜를 하나 이상 골라 주세요.');
+    const parent = BrowserWindow.fromWebContents(e.sender) || undefined;
+    let folder = '', single = '';
+    if (days.length === 1) {
+      const r = await dialog.showSaveDialog(parent, { title: '매입 양식 저장', defaultPath: path.join(lastLedgerDir || app.getPath('downloads'), `매입내역_${days[0]}.xlsx`), filters: [{ name: '엑셀', extensions: ['xlsx'] }] });
+      if (r.canceled || !r.filePath) return { canceled: true };
+      single = r.filePath; folder = path.dirname(single);
+    } else {
+      const r = await dialog.showOpenDialog(parent, { title: `매입 양식 ${days.length}일치를 저장할 폴더`, defaultPath: lastLedgerDir || app.getPath('downloads'), properties: ['openDirectory', 'createDirectory'] });
+      if (r.canceled || !r.filePaths[0]) return { canceled: true };
+      folder = r.filePaths[0];
+    }
+    lastLedgerDir = folder;
+    const files = [], empty = [];
+    for (const date of days) {
+      const data = await functions.run('purchaseLedgerExport', { mode: 'date', date, colorInk, showUnitPrice }, { store, templates });
+      if (data?.empty || !data?.base64) { empty.push(date); continue; }
+      const target = single || uniquePath(path.join(folder, data.filename || `매입내역_${date}.xlsx`));
+      fs.writeFileSync(target, Buffer.from(data.base64, 'base64'));
+      savedPaths.add(target); savedPaths.add(folder);
+      files.push({ date, path: target, count: data.count || 0 });
+    }
+    if (files.length) savedPaths.add(folder);
+    return { folder, files, empty };
+  });
+  ipcMain.handle('openSaved', (_e, p, { reveal = false } = {}) => {
+    if (!savedPaths.has(p)) return false;
+    if (reveal) shell.showItemInFolder(p); else shell.openPath(p);
+    return true;
+  });
+
   ipcMain.handle('info', () => ({ dataDir, filesDir, backupDir, version: app.getVersion() }));
   ipcMain.handle('openFolder', (_e, which) => shell.openPath({ data: dataDir, files: filesDir, backups: backupDir }[which] || app.getPath('userData')));
 }
 
-function createWindow() {
+let lastLedgerDir = '';
+function uniquePath(p) {
+  if (!fs.existsSync(p)) return p;
+  const ext = path.extname(p), base = p.slice(0, -ext.length);
+  for (let i = 2; i < 1000; i++) if (!fs.existsSync(`${base} (${i})${ext}`)) return `${base} (${i})${ext}`;
+  return p;
+}
+
+// 화면(dist/index.html 또는 개발 주소)을 #route 로 연다
+function loadInto(w, route = '') {
+  const devUrl = process.env.TM_DEV_URL;
+  if (devUrl) w.loadURL(devUrl + (route ? '#' + route : ''));
+  else w.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), route ? { hash: route } : undefined);
+}
+
+function showMain(route = '') {
+  if (!win || win.isDestroyed()) { createWindow(route); return; }
+  if (route) win.webContents.send('navigate', route);
+  if (win.isMinimized()) win.restore();
+  win.show(); win.focus();
+}
+
+function createWindow(route = '') {
   win = new BrowserWindow({
     width: 1440, height: 920, minWidth: 1000, minHeight: 640,
     title: '거래 관리자',
@@ -135,12 +208,13 @@ function createWindow() {
   });
   // 링크는 프로그램 안에서만. 바깥 주소는 기본 브라우저로 연다.
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
-  const devUrl = process.env.TM_DEV_URL;
-  if (devUrl) win.loadURL(devUrl);
-  else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  loadInto(win, route);
+  // 트레이에 남기기: 본 창을 닫아도 프로그램(빠른 매입 단축키)은 계속 켜 둔다. 닫을 때 하루 한 번 자동 백업은 그대로 한다.
+  win.on('close', () => { if (!quitting && widgetHost?.keepInTray) { try { store?.flush(); autoBackup(); } catch { /* 무시 */ } widgetHost.tellStillRunning(); } });
+  win.on('closed', () => { win = null; });
 }
 
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('second-instance', (_e, argv) => { if (argv.includes('--widget')) widgetHost?.show(); else showMain(); });
 
 app.whenReady().then(() => {
   paths();
@@ -152,9 +226,21 @@ app.whenReady().then(() => {
   });
   registerIpc();
   Menu.setApplicationMenu(null);
-  createWindow();
+  widgetHost = createWidgetHost({
+    preload: path.join(__dirname, 'preload.cjs'),
+    loadInto,
+    iconPath: path.join(__dirname, '..', 'dist', 'icon.png'),
+    showMain: () => showMain(),
+    quit: () => { quitting = true; app.quit(); },
+  });
+  widgetHost.setup();
+  // 윈도우 시작할 때(--widget) 켜졌으면 본 창 없이 빠른 매입만 띄운다
+  if (process.argv.includes('--widget')) widgetHost.show();
+  else createWindow();
   setupUpdater({ getWindow: () => win, beforeInstall: () => autoBackup() });
 });
 
-app.on('before-quit', () => { if (store) store.flush(); autoBackup(); });
-app.on('window-all-closed', () => app.quit());
+app.on('before-quit', () => { quitting = true; if (store) store.flush(); autoBackup(); });
+app.on('will-quit', () => widgetHost?.dispose());
+// 트레이에 남기기가 켜져 있으면 창을 다 닫아도 끝내지 않는다(트레이 → 끝내기로 끝낸다)
+app.on('window-all-closed', () => { if (!widgetHost?.keepInTray) app.quit(); });

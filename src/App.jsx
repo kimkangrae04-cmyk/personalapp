@@ -21,6 +21,9 @@ import Returns from '@/pages/Returns';
 import Cart from '@/pages/Cart';
 import Manuals from '@/pages/Manuals';
 import ManualDetail from '@/pages/ManualDetail';
+import QuickWidget from '@/pages/QuickWidget';
+import NameConflictHost from '@/components/NameConflictHost';
+import { useLocation } from 'react-router-dom';
 
 function AppRoutes() {
   return (
@@ -47,14 +50,23 @@ function AppRoutes() {
   );
 }
 
+// 빠른 매입 위젯 창(#/widget)은 본 화면 틀(메뉴·첫 실행 안내) 없이 연다
+function Shell() {
+  const { pathname } = useLocation();
+  if (pathname === '/widget') return <><QuickWidget /><NameConflictHost /></>;
+  return <>
+    <ScrollToTop />
+    <FirstRunGate>
+      <AppRoutes />
+    </FirstRunGate>
+  </>;
+}
+
 function App() {
   return (
     <QueryClientProvider client={queryClientInstance}>
       <Router>
-        <ScrollToTop />
-        <FirstRunGate>
-          <AppRoutes />
-        </FirstRunGate>
+        <Shell />
       </Router>
       <Toaster />
       <ConfirmHost />

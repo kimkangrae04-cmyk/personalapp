@@ -1,0 +1,351 @@
+// 빠른 매입 위젯(작은 창). 탭 세 개:
+//  · 노트: 거래처·품번·수량·단가를 빠르게 적어 두고, 골라서 매입 반영
+//  · 예정 확인: 매입 예정 품목을 한 번에 매입 확인
+//  · 양식 뽑기: 날짜를 골라 일별 매입 양식(매입 내역 엑셀)을 저장
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CalendarDays, Check, CheckCircle2, ExternalLink, FileSpreadsheet, FolderOpen, Loader2, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react';
+import { local } from '@/api/base44Client';
+import VendorPicker from '@/components/VendorPicker';
+import PartAutocomplete from '@/components/PartAutocomplete';
+import { candidatePatch } from '@/lib/catalog';
+import { listVendors } from '@/lib/purchases';
+import { calendarToday, statusForDate } from '@/lib/purchase-status';
+import { formatDayKo, friendlyError, won } from '@/lib/format';
+import { confirmDialog } from '@/lib/confirm-dialog';
+import { queryClientInstance } from '@/lib/query-client';
+import { readColorInk, readShowUnitPrice } from '@/lib/print-ink';
+import { addNote, confirmPlanned, deleteNote, emptyNote, listNotes, listPlanned, listPurchaseDays, noteAmount, noteHasContent, noteProblems, reflectNotes, updateNote } from '@/lib/quick-notes';
+import { cn } from '@/lib/utils';
+
+const field = 'h-9 w-full min-w-0 rounded-lg border border-[#DDE1E7] bg-white px-2.5 text-[13px] outline-none transition placeholder:text-[#A6AEB9] focus:border-[#13406E] focus:ring-2 focus:ring-[#13406E]/10';
+const drag = { WebkitAppRegion: 'drag' };
+const noDrag = { WebkitAppRegion: 'no-drag' };
+
+function addDays(date, n) {
+  const [y, m, d] = date.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d + n));
+  return t.toISOString().slice(0, 10);
+}
+
+export default function QuickWidget() {
+  const [tab, setTab] = useState('notes');
+  const [pinned, setPinned] = useState(true);
+  const [shortcut, setShortcut] = useState('');
+  const [tick, setTick] = useState(0); // 다른 창에서 기록이 바뀌면 다시 불러온다
+
+  useEffect(() => {
+    document.title = '빠른 매입';
+    local?.widget?.state().then((s) => { setPinned(Boolean(s?.pinned)); setShortcut(s?.shortcut || ''); }).catch(() => {});
+    const offDb = local?.onDbChanged?.(() => { queryClientInstance.invalidateQueries(); setTick((t) => t + 1); });
+    const offShown = local?.widget?.onShown?.(() => setTick((t) => t + 1));
+    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('[role="dialog"]')) local?.widget?.hide(); };
+    window.addEventListener('keydown', onKey);
+    return () => { offDb?.(); offShown?.(); window.removeEventListener('keydown', onKey); };
+  }, []);
+
+  const togglePin = async () => setPinned(Boolean(await local?.widget?.pin(!pinned)));
+
+  const TABS = [['notes', '노트'], ['planned', '예정 확인'], ['ledger', '양식 뽑기']];
+  return <div className="flex h-screen flex-col overflow-hidden bg-[#F5F6F8] text-[#16202A]">
+    <header style={drag} className="flex h-11 shrink-0 select-none items-center gap-2 border-b border-[#E6E8EC] bg-white pl-3 pr-1.5">
+      <span className="flex h-6 w-6 items-center justify-center rounded-[7px] bg-[#13406E] text-white"><FileSpreadsheet className="h-3.5 w-3.5" /></span>
+      <span className="text-[13.5px] font-semibold tracking-[-0.01em]">빠른 매입</span>
+      {shortcut && <span className="rounded-md bg-[#F1F3F6] px-1.5 py-0.5 text-[10.5px] text-[#6B7684]">{shortcut}</span>}
+      <div style={noDrag} className="ml-auto flex items-center">
+        <button type="button" onClick={togglePin} title={pinned ? '항상 위 고정 끄기' : '항상 위에 고정'} aria-label={pinned ? '항상 위 고정 끄기' : '항상 위에 고정'} className={cn('rounded-lg p-1.5 hover:bg-[#EEF3F9]', pinned ? 'text-[#13406E]' : 'text-[#98A1AC]')}>{pinned ? <Pin className="h-4 w-4" /> : <PinOff className="h-4 w-4" />}</button>
+        <button type="button" onClick={() => local?.showMain('')} title="거래 관리자 열기" aria-label="거래 관리자 열기" className="rounded-lg p-1.5 text-[#13406E] hover:bg-[#EEF3F9]"><ExternalLink className="h-4 w-4" /></button>
+        <button type="button" onClick={() => local?.widget?.hide()} title="숨기기 (Esc)" aria-label="숨기기" className="rounded-lg p-1.5 text-[#6B7684] hover:bg-[#F3F4F6]"><X className="h-4 w-4" /></button>
+      </div>
+    </header>
+    <nav className="flex shrink-0 gap-1 border-b border-[#E6E8EC] bg-white px-2 pb-2 pt-1" role="tablist">
+      {TABS.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
+        className={cn('flex-1 rounded-lg py-1.5 text-[12.5px] font-medium transition', tab === key ? 'bg-[#EEF3F9] text-[#13406E]' : 'text-[#69737F] hover:bg-[#F3F4F6]')}>{label}</button>)}
+    </nav>
+    <div className="min-h-0 flex-1">
+      {tab === 'notes' && <NotesTab tick={tick} />}
+      {tab === 'planned' && <PlannedTab tick={tick} />}
+      {tab === 'ledger' && <LedgerTab tick={tick} />}
+    </div>
+  </div>;
+}
+
+// ───────────────────────── 노트 ─────────────────────────
+function NotesTab({ tick }) {
+  const [vendors, setVendors] = useState([]);
+  const [notes, setNotes] = useState([]);
+  const [draft, setDraft] = useState(emptyNote());
+  const [editing, setEditing] = useState(null); // 고치는 노트 id
+  const [selected, setSelected] = useState(() => new Set());
+  const [date, setDate] = useState(calendarToday());
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(null);
+  const partRef = useRef(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [v, n] = await Promise.all([listVendors(), listNotes()]);
+      setVendors(v); setNotes(n);
+      setSelected((s) => new Set([...s].filter((id) => n.some((x) => x.id === id))));
+    } catch (err) { setError(friendlyError(err) || '노트를 불러오지 못했습니다.'); }
+  }, []);
+  useEffect(() => { load(); }, [load, tick]);
+
+  const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
+  const focusPart = () => setTimeout(() => partRef.current?.querySelector('input')?.focus(), 0);
+
+  const submit = async (e) => {
+    e?.preventDefault();
+    setError(''); setDone(null);
+    if (!noteHasContent(draft)) { setError('품번이나 제품명(또는 메모)을 적어 주세요.'); return; }
+    setBusy('save');
+    try {
+      if (editing) await updateNote(editing, draft);
+      else { const row = await addNote(draft); setSelected((s) => new Set([...s, row.id])); }
+      setDraft(emptyNote(draft.vendor_name)); setEditing(null);
+      await load(); focusPart();
+    } catch (err) { setError(friendlyError(err) || '노트를 저장하지 못했습니다.'); }
+    finally { setBusy(''); }
+  };
+
+  const edit = (n) => {
+    setEditing(n.id); setError('');
+    setDraft({ ...emptyNote(), ...n, quantity: String(n.quantity ?? ''), unit_price: n.unit_price ? String(n.unit_price) : '' });
+    focusPart();
+  };
+  const remove = async (n) => {
+    const ok = await confirmDialog({ tone: 'danger', title: '이 노트를 지울까요?', description: [n.part_no, n.product_name].filter(Boolean).join(' · ') || n.memo, confirmLabel: '지우기' });
+    if (!ok) return;
+    try { await deleteNote(n.id); if (editing === n.id) { setEditing(null); setDraft(emptyNote(draft.vendor_name)); } await load(); }
+    catch (err) { setError(friendlyError(err) || '지우지 못했습니다.'); }
+  };
+
+  const chosen = notes.filter((n) => selected.has(n.id));
+  const total = chosen.reduce((s, n) => s + noteAmount(n), 0);
+  const planned = statusForDate(date) === 'planned';
+  const groups = useMemo(() => {
+    const map = new Map();
+    for (const n of notes) { const k = n.vendor_name || ''; if (!map.has(k)) map.set(k, []); map.get(k).push(n); }
+    return [...map.entries()];
+  }, [notes]);
+  const toggle = (id) => setSelected((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
+  const toggleGroup = (list) => setSelected((s) => { const x = new Set(s); const all = list.every((n) => x.has(n.id)); for (const n of list) if (all) x.delete(n.id); else x.add(n.id); return x; });
+
+  const reflect = async () => {
+    setError(''); setDone(null);
+    setBusy('reflect');
+    try {
+      const res = await reflectNotes(chosen, date);
+      if (res.canceled) return;
+      setDone(res); setSelected(new Set());
+      await load();
+    } catch (err) { setError(friendlyError(err) || '매입에 반영하지 못했습니다.'); }
+    finally { setBusy(''); }
+  };
+
+  return <div className="flex h-full flex-col">
+    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+      <form onSubmit={submit} className="space-y-2 rounded-xl border border-[#E6E8EC] bg-white p-3">
+        <div className="[&_input]:h-9 [&_input]:text-[13px]"><VendorPicker value={draft.vendor_name} onChange={(v) => set({ vendor_name: v })} vendors={vendors} placeholder="거래처" allowUndecided={planned} /></div>
+        <div ref={partRef} className="grid grid-cols-2 gap-2">
+          <PartAutocomplete value={draft.part_no} field="part_no" vendor={draft.vendor_name} onChange={(v) => set({ part_no: v })}
+            onSelect={(c) => { const p = candidatePatch(c); setDraft((d) => ({ ...d, ...p, quantity: d.quantity || '1', unit_price: d.unit_price || p.unit_price, memo: d.memo })); }} placeholder="품번" className={field} />
+          <PartAutocomplete value={draft.product_name} field="product_name" vendor={draft.vendor_name} onChange={(v) => set({ product_name: v })}
+            onSelect={(c) => { const p = candidatePatch(c); setDraft((d) => ({ ...d, ...p, quantity: d.quantity || '1', unit_price: d.unit_price || p.unit_price, memo: d.memo })); }} placeholder="제품명" className={field} />
+        </div>
+        {draft.manufacturer && <p className="-mt-0.5 px-0.5 text-[11.5px] text-[#6B7684]">제조사 <b className="font-medium text-[#3F4954]">{draft.manufacturer}</b>{draft.oem_part_no && <> · OEM {draft.oem_part_no}</>}</p>}
+        <div className="grid grid-cols-[64px_1fr] gap-2">
+          <input aria-label="수량" inputMode="decimal" value={draft.quantity} onChange={(e) => set({ quantity: e.target.value.replace(/[^\d.]/g, '') })} placeholder="수량" className={field + ' text-center tabular-nums'} />
+          <input aria-label="단가" inputMode="numeric" value={draft.unit_price ? Number(String(draft.unit_price).replace(/,/g, '')).toLocaleString('ko-KR') : ''} onChange={(e) => set({ unit_price: e.target.value.replace(/[^\d.]/g, '') })} placeholder="단가 (부가세 별도)" className={field + ' tabular-nums'} />
+        </div>
+        <input aria-label="메모" value={draft.memo} onChange={(e) => set({ memo: e.target.value })} placeholder="메모 (비고로 들어갑니다)" className={field} />
+        <div className="flex gap-2">
+          {editing && <button type="button" onClick={() => { setEditing(null); setDraft(emptyNote(draft.vendor_name)); }} className="rounded-lg border border-[#DDE1E7] px-3 text-[13px] text-[#3F4954] hover:bg-[#F5F7FA]">취소</button>}
+          <button type="submit" disabled={busy === 'save'} className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#13406E] text-[13px] font-medium text-white transition hover:bg-[#0F3358] disabled:opacity-50">
+            {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : editing ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}{editing ? '노트 고치기' : '노트 추가'} <span className="text-[11px] opacity-70">Enter</span>
+          </button>
+        </div>
+      </form>
+
+      {notes.length === 0 ? <p className="px-1 py-6 text-center text-[12.5px] leading-5 text-[#8A93A0]">적어 둔 노트가 없습니다.<br />위에서 적고 Enter를 누르면 여기에 쌓입니다.</p>
+        : groups.map(([vendor, list]) => {
+          const all = list.every((n) => selected.has(n.id));
+          return <section key={vendor || '_'} className="overflow-hidden rounded-xl border border-[#E6E8EC] bg-white">
+            <label className="flex cursor-pointer items-center gap-2 border-b border-[#EEF0F3] bg-[#FAFBFC] px-3 py-2">
+              <input type="checkbox" checked={all} onChange={() => toggleGroup(list)} className="h-4 w-4 accent-[#13406E]" />
+              <span className={cn('text-[12.5px] font-semibold', vendor ? 'text-[#16202A]' : 'text-[#B23B2E]')}>{vendor || '거래처 없음'}</span>
+              <span className="ml-auto text-[11.5px] tabular-nums text-[#8A93A0]">{list.length}건 · {won(list.reduce((s, n) => s + noteAmount(n), 0))}</span>
+            </label>
+            <ul className="divide-y divide-[#F0F2F5]">
+              {list.map((n) => {
+                const problems = noteProblems(n, date);
+                return <li key={n.id} className={cn('flex items-start gap-2 px-3 py-2', editing === n.id && 'bg-[#F4F8FC]')}>
+                  <input type="checkbox" aria-label="반영할 노트 고르기" checked={selected.has(n.id)} onChange={() => toggle(n.id)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#13406E]" />
+                  <button type="button" onClick={() => edit(n)} className="min-w-0 flex-1 text-left">
+                    <p className="truncate text-[13px] font-medium">{n.part_no || <span className="text-[#8A93A0]">품번 없음</span>}{n.manufacturer && <span className="font-normal text-[#6B7684]"> · {n.manufacturer}</span>}</p>
+                    {n.product_name && <p className="truncate text-[12px] text-[#3F4954]">{n.product_name}</p>}
+                    <p className="text-[11.5px] tabular-nums text-[#6B7684]">{n.quantity || 0}개 × {won(n.unit_price)} = <b className="font-medium text-[#16202A]">{won(noteAmount(n))}</b></p>
+                    {n.memo && <p className="truncate text-[11.5px] text-[#8A93A0]">{n.memo}</p>}
+                    {problems.length > 0 && <p className="mt-0.5 text-[11px] text-[#B23B2E]">채울 칸: {problems.join(', ')}</p>}
+                  </button>
+                  <div className="flex shrink-0 flex-col">
+                    <button type="button" onClick={() => edit(n)} aria-label="고치기" className="rounded p-1 text-[#8A93A0] hover:text-[#13406E]"><Pencil className="h-3.5 w-3.5" /></button>
+                    <button type="button" onClick={() => remove(n)} aria-label="지우기" className="rounded p-1 text-[#8A93A0] hover:text-[#B23B2E]"><Trash2 className="h-3.5 w-3.5" /></button>
+                  </div>
+                </li>;
+              })}
+            </ul>
+          </section>;
+        })}
+      {done && <div role="status" className="rounded-xl border border-[#CFE6D8] bg-[#F1FAF4] px-3 py-2.5 text-[12.5px] text-[#1F6B40]">
+        <p className="font-semibold">{formatDayKo(done.date)} {done.planned ? '매입 예정' : '매입'} {done.count}건 반영했습니다.</p>
+        <button type="button" onClick={() => local?.showMain('/history/' + done.date)} className="mt-1 inline-flex items-center gap-1 font-medium underline">거래 관리자에서 보기 <ExternalLink className="h-3 w-3" /></button>
+        {done.leftover > 0 && <p className="mt-1 text-[#8A5B12]">노트 {done.leftover}건은 지우지 못했습니다. 직접 지워 주세요.</p>}
+      </div>}
+      {error && <p role="alert" className="rounded-xl border border-[#F3D2CE] bg-[#FDF3F2] px-3 py-2 text-[12.5px] text-[#B23B2E]">{error}</p>}
+    </div>
+
+    <footer className="shrink-0 space-y-2 border-t border-[#E6E8EC] bg-white p-3">
+      <div className="flex items-center gap-2">
+        <label className="flex items-center gap-1 text-[12px] font-medium text-[#5C6672]"><CalendarDays className="h-3.5 w-3.5" />매입일</label>
+        <input type="date" value={date} onChange={(e) => setDate(e.target.value || calendarToday())} className="h-8 rounded-lg border border-[#DDE1E7] px-2 text-[12.5px] outline-none focus:border-[#13406E]" />
+        {date !== calendarToday() && <button type="button" onClick={() => setDate(calendarToday())} className="text-[11.5px] text-[#13406E] underline">오늘</button>}
+        <span className="ml-auto text-[12px] tabular-nums text-[#6B7684]">{chosen.length}건 · <b className="text-[#16202A]">{won(total)}</b></span>
+      </div>
+      {planned && <p className="text-[11.5px] text-[#8A5B12]">미래 날짜라 매입 예정으로 들어갑니다. 예정 확인 탭에서 매입 확인하세요.</p>}
+      <button type="button" onClick={reflect} disabled={!chosen.length || busy === 'reflect'} className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-[#13406E] text-[13.5px] font-semibold text-white transition hover:bg-[#0F3358] disabled:opacity-40">
+        {busy === 'reflect' ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+        {chosen.length ? `고른 ${chosen.length}건 ${planned ? '매입 예정 등록' : '매입 반영'}` : '반영할 노트를 고르세요'}
+      </button>
+    </footer>
+  </div>;
+}
+
+// ───────────────────────── 예정 확인 ─────────────────────────
+function PlannedTab({ tick }) {
+  const [items, setItems] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState('');
+  const load = useCallback(() => listPlanned().then(setItems).catch((err) => setError(friendlyError(err) || '불러오지 못했습니다.')), []);
+  useEffect(() => { load(); }, [load, tick]);
+
+  const confirmOne = async (item) => {
+    setBusy(item.id); setError('');
+    try { await confirmPlanned(item); queryClientInstance.invalidateQueries({ queryKey: ['purchase-candidates'] }); await load(); }
+    catch (err) { setError(friendlyError(err) || '매입 확인을 저장하지 못했습니다.'); }
+    finally { setBusy(null); }
+  };
+  const confirmDay = async (date, list) => {
+    const ok = await confirmDialog({ title: `${formatDayKo(date)} 매입 예정 ${list.length}건을 모두 매입 확인할까요?`, description: '매입 확인한 품목은 부품 누적 수량에 들어갑니다.', confirmLabel: '모두 매입 확인' });
+    if (!ok) return;
+    setBusy('day:' + date); setError('');
+    try { for (const it of list) await confirmPlanned(it); queryClientInstance.invalidateQueries({ queryKey: ['purchase-candidates'] }); await load(); }
+    catch (err) { setError(friendlyError(err) || '일부를 저장하지 못했습니다.'); await load(); }
+    finally { setBusy(null); }
+  };
+
+  const days = useMemo(() => {
+    const map = new Map();
+    for (const it of items || []) { if (!map.has(it.purchase_date)) map.set(it.purchase_date, []); map.get(it.purchase_date).push(it); }
+    return [...map.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  }, [items]);
+
+  if (!items) return <div className="flex h-full items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-[#13406E]" /></div>;
+  return <div className="h-full space-y-3 overflow-y-auto p-3">
+    {!days.length && <p className="py-10 text-center text-[12.5px] text-[#8A93A0]">매입 예정 품목이 없습니다.</p>}
+    {days.map(([date, list]) => <section key={date} className="overflow-hidden rounded-xl border border-[#E6E8EC] bg-white">
+      <div className="flex items-center gap-2 border-b border-[#EEF0F3] bg-[#FFF8EC] px-3 py-2">
+        <span className="text-[12.5px] font-semibold text-[#8A5B12]">{formatDayKo(date)}</span>
+        <span className="text-[11.5px] text-[#A5620C]">{list.length}건</span>
+        <button type="button" disabled={busy !== null} onClick={() => confirmDay(date, list)} className="ml-auto rounded-md px-2 py-1 text-[11.5px] font-medium text-[#13406E] hover:bg-white disabled:opacity-50">{busy === 'day:' + date ? '확인 중…' : '모두 확인'}</button>
+      </div>
+      <ul className="divide-y divide-[#F0F2F5]">
+        {list.map((it) => <li key={it.id} className="flex items-center gap-2 px-3 py-2">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13px] font-medium">{it.product_name || it.part_no || '품목'}</p>
+            <p className="truncate text-[11.5px] text-[#6B7684]">{[it.vendor_name || '거래처 미정', it.part_no, '수량 ' + (it.quantity ?? 0)].filter(Boolean).join(' · ')}</p>
+          </div>
+          <button type="button" disabled={busy !== null} onClick={() => confirmOne(it)} className="shrink-0 rounded-lg bg-[#13406E] px-2.5 py-1.5 text-[12px] font-medium text-white disabled:opacity-50">{busy === it.id ? '…' : '매입 확인'}</button>
+        </li>)}
+      </ul>
+    </section>)}
+    {error && <p role="alert" className="text-[12.5px] text-[#B23B2E]">{error}</p>}
+  </div>;
+}
+
+// ───────────────────────── 양식 뽑기 ─────────────────────────
+function LedgerTab({ tick }) {
+  const today = calendarToday();
+  const [days, setDays] = useState(null);
+  const [selected, setSelected] = useState(() => new Set());
+  const [colorInk, setColorInk] = useState(readColorInk());
+  const [showPrice, setShowPrice] = useState(readShowUnitPrice());
+  const [limit, setLimit] = useState(30);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => { listPurchaseDays().then(setDays).catch((err) => setError(friendlyError(err) || '날짜를 불러오지 못했습니다.')); }, [tick]);
+  useEffect(() => { if (days && !selected.size && days.some((d) => d.date === today)) setSelected(new Set([today])); }, [days]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggle = (d) => setSelected((s) => { const x = new Set(s); if (x.has(d)) x.delete(d); else x.add(d); return x; });
+  const have = new Set((days || []).map((d) => d.date));
+  const pick = (list) => setSelected(new Set(list.filter((d) => have.has(d))));
+  const lastWeek = Array.from({ length: 7 }, (_, i) => addDays(today, -i));
+
+  const run = async () => {
+    setBusy(true); setError(''); setResult(null);
+    try {
+      const res = await local.saveLedgerDays({ dates: [...selected], colorInk, showUnitPrice: showPrice });
+      if (!res?.canceled) setResult(res);
+    } catch (err) { setError(String(err?.message || err).replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') || '엑셀을 만들지 못했습니다.'); }
+    finally { setBusy(false); }
+  };
+
+  if (!days) return <div className="flex h-full items-center justify-center">{error ? <p className="text-[12.5px] text-[#B23B2E]">{error}</p> : <Loader2 className="h-5 w-5 animate-spin text-[#13406E]" />}</div>;
+  const chip = 'rounded-full border border-[#DDE1E7] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#3F4954] hover:border-[#13406E] hover:text-[#13406E]';
+  return <div className="flex h-full flex-col">
+    <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" className={chip} onClick={() => pick([today])}>오늘</button>
+        <button type="button" className={chip} onClick={() => pick([addDays(today, -1)])}>어제</button>
+        <button type="button" className={chip} onClick={() => pick(lastWeek)}>최근 7일</button>
+        <button type="button" className={chip} onClick={() => setSelected(new Set())}>선택 해제</button>
+      </div>
+      {!days.length && <p className="py-10 text-center text-[12.5px] text-[#8A93A0]">매입 기록이 없습니다.</p>}
+      <ul className="overflow-hidden rounded-xl border border-[#E6E8EC] bg-white">
+        {days.slice(0, limit).map((d) => <li key={d.date} className="border-b border-[#F0F2F5] last:border-0">
+          <label className={cn('flex cursor-pointer items-center gap-2.5 px-3 py-2 hover:bg-[#F8FAFC]', selected.has(d.date) && 'bg-[#F4F8FC]')}>
+            <input type="checkbox" checked={selected.has(d.date)} onChange={() => toggle(d.date)} className="h-4 w-4 accent-[#13406E]" />
+            <span className="text-[13px] font-medium tabular-nums">{formatDayKo(d.date)}</span>
+            <span className="text-[11.5px] text-[#8A93A0]">{d.date.slice(0, 4)}</span>
+            {d.date > today && <span className="rounded bg-amber-100 px-1.5 text-[10.5px] font-semibold text-amber-900">예정</span>}
+            <span className="ml-auto text-[12px] tabular-nums text-[#6B7684]">{d.count}건</span>
+          </label>
+        </li>)}
+      </ul>
+      {days.length > limit && <button type="button" onClick={() => setLimit((n) => n + 60)} className="w-full rounded-lg py-1.5 text-[12px] text-[#13406E] hover:bg-white">이전 날짜 더 보기</button>}
+      {result && <div role="status" className="rounded-xl border border-[#CFE6D8] bg-[#F1FAF4] px-3 py-2.5 text-[12.5px] text-[#1F6B40]">
+        <p className="font-semibold">양식 {result.files.length}개를 저장했습니다.</p>
+        <ul className="mt-1 space-y-0.5">{result.files.map((f) => <li key={f.path} className="flex items-center gap-2">
+          <span className="tabular-nums">{formatDayKo(f.date)} · {f.count}건</span>
+          <button type="button" onClick={() => local.openSaved(f.path)} className="ml-auto font-medium underline">열기</button>
+        </li>)}</ul>
+        <button type="button" onClick={() => local.openSaved(result.files[0]?.path || result.folder, { reveal: true })} className="mt-1.5 inline-flex items-center gap-1 font-medium underline"><FolderOpen className="h-3.5 w-3.5" />저장한 폴더 보기</button>
+        {result.empty?.length > 0 && <p className="mt-1 text-[#8A5B12]">기록이 없어 건너뛴 날: {result.empty.map(formatDayKo).join(', ')}</p>}
+      </div>}
+      {error && <p role="alert" className="rounded-xl border border-[#F3D2CE] bg-[#FDF3F2] px-3 py-2 text-[12.5px] text-[#B23B2E]">{error}</p>}
+    </div>
+    <footer className="shrink-0 space-y-2 border-t border-[#E6E8EC] bg-white p-3">
+      <div className="flex gap-3 text-[12px] text-[#3F4954]">
+        <label className="flex items-center gap-1.5"><input type="checkbox" checked={colorInk} onChange={(e) => setColorInk(e.target.checked)} className="accent-[#13406E]" />컬러 인쇄</label>
+        <label className="flex items-center gap-1.5"><input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} className="accent-[#13406E]" />단가 표시</label>
+      </div>
+      <button type="button" onClick={run} disabled={!selected.size || busy} className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-[#13406E] text-[13.5px] font-semibold text-white transition hover:bg-[#0F3358] disabled:opacity-40">
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
+        {selected.size ? `${selected.size}일치 매입 양식 뽑기` : '날짜를 고르세요'}
+      </button>
+      {selected.size > 1 && <p className="text-center text-[11px] text-[#8A93A0]">날짜마다 엑셀 파일 하나씩, 고른 폴더에 저장합니다.</p>}
+    </footer>
+  </div>;
+}
