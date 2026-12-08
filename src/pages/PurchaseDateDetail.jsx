@@ -131,7 +131,7 @@ export default function PurchaseDateDetail() {
     if (!(await confirmDialog({ title: `${formatDateKo(date)} 매입 내역 ${items.length}건을 모두 삭제할까요?`, confirmLabel: '모두 삭제' }))) return;
     await base44.entities.PurchaseItem.deleteMany({ purchase_date: date });
     toast({ title: '삭제했습니다', description: `${formatDateKo(date)} 매입 내역을 삭제했습니다.` });
-    navigate('/');
+    navigate('/history');
   };
 
   const handleAdd = async () => {
@@ -165,7 +165,7 @@ export default function PurchaseDateDetail() {
   return (
     <div className="space-y-6">
       <div>
-        <Link to="/" className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#6B7684] transition hover:text-[#13406E]">
+        <Link to="/history" className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#6B7684] transition hover:text-[#13406E]">
           <ArrowLeft className="h-3.5 w-3.5" /> 매입 내역
         </Link>
         <div className="mt-3 flex flex-wrap items-end justify-between gap-4">

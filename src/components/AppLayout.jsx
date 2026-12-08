@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { BookOpen, Building2, CalendarPlus, Factory, ListChecks, NotebookPen, Package, PanelRightOpen, Settings, ShoppingCart, Undo2, Rows3 } from 'lucide-react';
+import { BarChart3, BookOpen, Building2, CalendarPlus, Factory, ListChecks, NotebookPen, Package, PanelRightOpen, Settings, ShoppingCart, Undo2, Rows3 } from 'lucide-react';
 import { local } from '@/api/base44Client';
 import { queryClientInstance } from '@/lib/query-client';
 import { reloadApp } from '@/components/AppRefresh';
@@ -14,7 +14,7 @@ import { openWidget, useWidgetState } from '@/components/WidgetSettings';
 
 // 메뉴는 성격별로 묶어 둘째 줄에 둔다(묶음 사이에 가는 구분선)
 const NAV_GROUPS = [
-  [{ label: '매입 내역', path: '/', icon: ListChecks }, { label: '새 매입일', path: '/new', icon: CalendarPlus }],
+  [{ label: '매입 통계', path: '/', icon: BarChart3 }, { label: '매입 내역', path: '/history', icon: ListChecks }, { label: '새 매입일', path: '/new', icon: CalendarPlus }],
   [{ label: '반품 내역', path: '/returns', icon: Rows3 }, { label: '새 반품일', path: '/returns/new', icon: Undo2 }],
   [{ label: '거래처', path: '/vendors', icon: Building2 }, { label: '제조사', path: '/manufacturers', icon: Factory }, { label: '부품 목록', path: '/parts', icon: Package }, { label: '매뉴얼', path: '/manuals', icon: BookOpen }],
   [{ label: '카트', path: '/cart', icon: ShoppingCart, cart: true }],
@@ -36,7 +36,7 @@ export default function AppLayout() {
   }, [navigate]);
 
   const isActive = (path) =>
-    path === '/' ? pathname === '/' || pathname.startsWith('/history') : path === '/returns' ? pathname === '/returns' : pathname.startsWith(path);
+    path === '/' ? pathname === '/' : path === '/returns' ? pathname === '/returns' : pathname.startsWith(path);
 
   return (
     <div className="min-h-screen bg-[#F5F6F8] text-[#16202A]">

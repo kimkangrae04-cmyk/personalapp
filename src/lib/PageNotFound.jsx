@@ -7,7 +7,7 @@ export default function PageNotFound() {
       <div className="max-w-md text-center">
         <h1 className="text-6xl font-light text-slate-300">404</h1>
         <p className="mt-4 text-slate-600">"{location.pathname}" 화면을 찾지 못했습니다.</p>
-        <Link to="/" className="mt-6 inline-block rounded-xl bg-[#13406E] px-5 py-2.5 text-sm text-white">매입 내역으로</Link>
+        <Link to="/history" className="mt-6 inline-block rounded-xl bg-[#13406E] px-5 py-2.5 text-sm text-white">매입 내역으로</Link>
       </div>
     </div>
   );
