@@ -10,6 +10,7 @@ import { RefreshButton } from '@/components/AppRefresh';
 import NameConflictHost from '@/components/NameConflictHost';
 import { useCart } from '@/lib/cart';
 import { UpdateBanner, UpdateButton } from '@/components/AppUpdate';
+import { openWidget, useWidgetState } from '@/components/WidgetSettings';
 
 const NAV = [
   { label: '매입 내역', path: '/' },
@@ -28,6 +29,7 @@ export default function AppLayout() {
   const vat = useVat();
   const cart = useCart();
   const navigate = useNavigate();
+  const widget = useWidgetState();
   // 빠른 매입 위젯에서 기록이 바뀌면 알려 준다(입력 중인 화면을 갑자기 다시 불러오지 않도록 새로고침은 사용자가 누른다)
   const [outside, setOutside] = useState(false);
   useEffect(() => {
@@ -67,7 +69,7 @@ export default function AppLayout() {
               </Link>
             ))}
           </nav>
-          {local?.widget && <button type="button" onClick={() => local.widget.show()} title="빠른 매입 위젯 (Ctrl+Alt+M)" className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#DCE4EE] px-2.5 py-1.5 text-[12.5px] font-medium text-[#13406E] hover:bg-[#EEF3F9]"><PanelRightOpen className="h-4 w-4" />빠른 매입</button>}
+          {local?.widget && <button type="button" onClick={openWidget} title={widget?.shortcut ? `빠른 매입 위젯 열기 (${widget.shortcut})` : '빠른 매입 위젯 열기'} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#13406E] px-3 py-1.5 text-[12.5px] font-medium text-white shadow-[0_2px_8px_rgba(19,64,110,0.25)] transition hover:bg-[#0F3358]"><PanelRightOpen className="h-4 w-4" />위젯 열기</button>}
           <RefreshButton className="shrink-0 rounded-xl p-2 text-[#13406E] hover:bg-[#EEF3F9] disabled:opacity-60" />
           <UpdateButton />
           <Link to="/settings" aria-label="설정" title="설정" className="shrink-0 rounded-xl p-2 text-[#13406E] hover:bg-[#EEF3F9]"><Settings className="h-5 w-5" /></Link>

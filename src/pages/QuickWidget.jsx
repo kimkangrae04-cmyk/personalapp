@@ -37,11 +37,12 @@ export default function QuickWidget() {
   useEffect(() => {
     document.title = '빠른 매입';
     local?.widget?.state().then((s) => { setPinned(Boolean(s?.pinned)); setShortcut(s?.shortcut || ''); }).catch(() => {});
+    const offState = local?.widget?.onState?.((s) => { setPinned(Boolean(s?.pinned)); setShortcut(s?.shortcut || ''); });
     const offDb = local?.onDbChanged?.(() => { queryClientInstance.invalidateQueries(); setTick((t) => t + 1); });
-    const offShown = local?.widget?.onShown?.(() => setTick((t) => t + 1));
+    const offShown = local?.widget?.onShown?.(() => { setTick((t) => t + 1); setTimeout(() => document.getElementById('widget-vendor-no')?.focus(), 50); });
     const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('[role="dialog"]')) local?.widget?.hide(); };
     window.addEventListener('keydown', onKey);
-    return () => { offDb?.(); offShown?.(); window.removeEventListener('keydown', onKey); };
+    return () => { offDb?.(); offShown?.(); offState?.(); window.removeEventListener('keydown', onKey); };
   }, []);
 
   const togglePin = async () => setPinned(Boolean(await local?.widget?.pin(!pinned)));
