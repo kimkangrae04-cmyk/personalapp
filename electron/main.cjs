@@ -3,6 +3,7 @@ const { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, Menu } = requ
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
+const { execFile } = require('child_process');
 const { Store } = require('./store.cjs');
 const { importData, buildBackup, fileNameFor, FILE_SCHEME } = require('./importer.cjs');
 const functions = require('./functions/index.cjs');
@@ -166,6 +167,28 @@ function registerIpc() {
     if (files.length) savedPaths.add(folder);
     return { folder, files, empty };
   });
+  // 바로 인쇄: 날짜마다 매입 양식 엑셀을 임시 폴더에 만들어 기본 프린터로 보낸다(엑셀이 인쇄하므로 저장 양식과 똑같이 나온다)
+  ipcMain.handle('ledger:printDays', async (_e, { dates, colorInk = true, showUnitPrice = true } = {}) => {
+    const days = [...new Set((dates || []).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))].sort();
+    if (!days.length) throw new Error('날짜를 하나 이상 골라 주세요.');
+    const dir = path.join(app.getPath('userData'), 'print');
+    fs.mkdirSync(dir, { recursive: true });
+    // 하루 지난 인쇄용 파일은 지운다
+    for (const f of fs.readdirSync(dir)) { try { const p = path.join(dir, f); if (Date.now() - fs.statSync(p).mtimeMs > 86400000) fs.rmSync(p, { force: true }); } catch { /* 사용 중 */ } }
+    const files = [], empty = [];
+    for (const date of days) {
+      const data = await functions.run('purchaseLedgerExport', { mode: 'date', date, colorInk, showUnitPrice }, { store, templates });
+      if (data?.empty || !data?.base64) { empty.push(date); continue; }
+      const target = path.join(dir, `매입내역_${date}_${Date.now()}.xlsx`);
+      fs.writeFileSync(target, Buffer.from(data.base64, 'base64'));
+      await printFile(target);
+      files.push({ date, count: data.count || 0 });
+    }
+    return { files, empty };
+  });
+  ipcMain.handle('printSaved', async (_e, p) => { if (!savedPaths.has(p)) return false; await printFile(p); return true; });
+  ipcMain.handle('printer:default', async (e) => { try { return (await e.sender.getPrintersAsync()).find((p) => p.isDefault)?.displayName || ''; } catch { return ''; } });
+
   ipcMain.handle('openSaved', (_e, p, { reveal = false } = {}) => {
     if (!savedPaths.has(p)) return false;
     if (reveal) shell.showItemInFolder(p); else shell.openPath(p);
@@ -177,6 +200,22 @@ function registerIpc() {
 }
 
 let lastLedgerDir = '';
+
+// 엑셀 파일을 윈도우 '인쇄' 명령으로 기본 프린터에 보낸다(엑셀이 열려 인쇄하고 닫힌다). 경로는 환경 변수로 넘겨 따옴표 문제를 피한다.
+function printFile(file) {
+  if (process.platform !== 'win32') return Promise.reject(new Error('인쇄는 윈도우에서만 할 수 있습니다.'));
+  return new Promise((resolve, reject) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+      "$ErrorActionPreference='Stop'; Start-Process -FilePath $env:TM_PRINT_FILE -Verb Print -WindowStyle Hidden -Wait"],
+    { env: { ...process.env, TM_PRINT_FILE: file }, windowsHide: true, timeout: 120000 }, (err, _out, errText) => {
+      if (!err) return resolve();
+      const msg = String(errText || err.message || '');
+      if (/application|연결된|associated|No application/i.test(msg)) reject(new Error('엑셀(또는 xlsx를 인쇄할 프로그램)이 없어 인쇄하지 못했습니다. 저장한 뒤 파일을 열어 인쇄해 주세요.'));
+      else if (err.killed) reject(new Error('인쇄가 너무 오래 걸려 멈췄습니다. 프린터 상태를 확인해 주세요.'));
+      else reject(new Error('인쇄하지 못했습니다: ' + msg.split('\n')[0].slice(0, 160)));
+    });
+  });
+}
 function uniquePath(p) {
   if (!fs.existsSync(p)) return p;
   const ext = path.extname(p), base = p.slice(0, -ext.length);

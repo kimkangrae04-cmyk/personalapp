@@ -3,7 +3,7 @@
 //  · 예정 확인: 매입 예정 품목을 한 번에 매입 확인
 //  · 양식 뽑기: 날짜를 골라 일별 매입 양식(매입 내역 엑셀)을 저장
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, Check, CheckCircle2, ExternalLink, FileSpreadsheet, FolderOpen, Loader2, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react';
+import { CalendarDays, Check, CheckCircle2, ExternalLink, FileSpreadsheet, FolderOpen, Loader2, Pencil, Pin, PinOff, Plus, Printer, Trash2, X } from 'lucide-react';
 import { local } from '@/api/base44Client';
 import PartAutocomplete from '@/components/PartAutocomplete';
 import { candidatePatch } from '@/lib/catalog';
@@ -233,36 +233,67 @@ function NotesTab({ tick }) {
   </div>;
 }
 
-// 거래처 번호 칸: 숫자만 치면 이름이 바로 보이고, 아래 번호표를 눌러 고를 수도 있다
+// 거래처 번호 칸: 숫자만 치면 이름이 바로 보인다. 칸에 커서가 가면 번호판이 살짝 떠오르며 열리고, 눌러서 고를 수도 있다.
 function VendorNoField({ vendors, value, name, planned, onChange, onEnter, onManage }) {
+  const [open, setOpen] = useState(false);
   const unknown = value.trim() && !name;
   const undecidedOff = name === UNDECIDED_VENDOR && !planned;
-  return <div>
+  const choose = (no) => { onChange(String(no)); setOpen(false); onEnter(); };
+  const items = [...(planned ? [{ id: 'undecided', no: UNDECIDED_NO, name: '미정', warn: true }] : []), ...vendors];
+  return <div className="relative">
     <div className="flex items-stretch gap-2">
       <input id="widget-vendor-no" autoFocus aria-label="거래처 번호" inputMode="numeric" autoComplete="off" value={value} placeholder="번호"
-        onChange={(e) => onChange(e.target.value)} onFocus={(e) => e.target.select()}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (name) onEnter(); } }}
+        aria-expanded={open} aria-controls="widget-vendor-board"
+        onChange={(e) => { onChange(e.target.value); setOpen(true); }}
+        onFocus={(e) => { e.target.select(); setOpen(true); }} onClick={() => setOpen(true)} onBlur={() => setOpen(false)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); setOpen(false); }
+          if (e.key === 'Enter') { e.preventDefault(); if (name) { setOpen(false); onEnter(); } }
+        }}
         className="h-10 w-[68px] shrink-0 rounded-lg border border-[#DDE1E7] bg-white text-center text-[17px] font-semibold tabular-nums outline-none transition placeholder:text-[13px] placeholder:font-normal placeholder:text-[#A6AEB9] focus:border-[#13406E] focus:ring-2 focus:ring-[#13406E]/10" />
-      <div className={cn('flex min-w-0 flex-1 items-center rounded-lg border px-3 text-[13.5px]',
+      <div className={cn('flex min-w-0 flex-1 items-center rounded-lg border px-3 text-[13.5px] transition-colors',
         unknown || undecidedOff ? 'border-[#F3D2CE] bg-[#FDF3F2] text-[#B23B2E]' : name ? 'border-[#CFE0F1] bg-[#EEF5FC] font-semibold text-[#13406E]' : 'border-dashed border-[#DDE1E7] text-[#A6AEB9]')}>
-        <span className="truncate">{unknown ? `${value}번 거래처가 없습니다` : undecidedOff ? '미정은 미래 날짜만 됩니다' : name || '거래처 번호를 치세요'}</span>
+        <span key={name || value} className="truncate animate-in fade-in slide-in-from-left-1 duration-200">{unknown ? `${value}번 거래처가 없습니다` : undecidedOff ? '미정은 미래 날짜만 됩니다' : name || '거래처 번호를 치세요'}</span>
       </div>
       <button type="button" onClick={onManage} title="거래처 번호 보기·바꾸기·추가" className="shrink-0 rounded-lg border border-[#DDE1E7] px-2 text-[11.5px] font-medium text-[#5C6672] hover:border-[#13406E] hover:text-[#13406E]">번호표</button>
     </div>
-    <div className="mt-1.5 flex max-h-[64px] flex-wrap gap-1 overflow-y-auto">
-      {planned && <NoChip no={UNDECIDED_NO} name="미정" on={value === String(UNDECIDED_NO)} onClick={() => { onChange(String(UNDECIDED_NO)); onEnter(); }} warn />}
-      {vendors.map((v) => <NoChip key={v.id} no={v.no} name={v.name} on={value === String(v.no)} onClick={() => { onChange(String(v.no)); onEnter(); }} />)}
-      {!vendors.length && <p className="text-[11.5px] text-[#8A93A0]">거래처가 없습니다. 번호표에서 추가하세요.</p>}
-    </div>
+    {open && <VendorBoard items={items} typed={value.trim()} onChoose={choose} onManage={() => { setOpen(false); onManage(); }} />}
   </div>;
 }
 
-function NoChip({ no, name, on, onClick, warn }) {
-  return <button type="button" tabIndex={-1} onClick={onClick} title={`${no}번 ${name}`}
-    className={cn('inline-flex max-w-[150px] items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11.5px] transition',
-      on ? 'border-[#13406E] bg-[#13406E] text-white' : warn ? 'border-[#F0D9AE] bg-[#FFF8EC] text-[#8A5B12] hover:border-[#A5620C]' : 'border-[#E3E6EB] bg-white text-[#3F4954] hover:border-[#13406E]')}>
-    <b className="tabular-nums">{no}</b><span className="truncate">{name}</span>
-  </button>;
+// 번호판: 번호 칸 아래로 떠오르는 작은 창. 친 숫자로 시작하는 거래처만 또렷하게, 딱 맞는 번호는 진하게.
+function VendorBoard({ items, typed, onChoose, onManage }) {
+  const exact = typed !== '' ? items.find((v) => String(v.no) === typed) : null;
+  const fits = (v) => !typed || String(v.no).startsWith(typed);
+  const hits = items.filter(fits).length;
+  const board = useRef(null);
+  useEffect(() => { if (exact) board.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [exact]);
+  return <div id="widget-vendor-board" role="listbox" aria-label="거래처 번호판"
+    onPointerDown={(e) => e.preventDefault()}
+    className="absolute inset-x-0 top-full z-40 mt-2 origin-top rounded-2xl border border-[#DCE4EE] bg-white/95 p-2.5 shadow-[0_18px_44px_rgba(16,32,54,0.22)] backdrop-blur animate-in fade-in zoom-in-95 slide-in-from-top-2 duration-200 ease-out">
+    <span aria-hidden className="absolute -top-[7px] left-[26px] h-3 w-3 rotate-45 border-l border-t border-[#DCE4EE] bg-white" />
+    <div className="mb-2 flex items-center gap-2 px-1">
+      <span className="text-[12px] font-semibold text-[#13406E]">거래처 번호</span>
+      <span className="text-[11px] text-[#8A93A0]">{typed ? (exact ? 'Enter로 고르기' : hits ? `${typed}…으로 시작 ${hits}곳` : '맞는 번호가 없습니다') : '숫자를 치거나 눌러서 고르세요'}</span>
+      <button type="button" onClick={onManage} className="ml-auto text-[11px] text-[#6B7684] underline-offset-2 hover:text-[#13406E] hover:underline">번호 바꾸기</button>
+    </div>
+    {items.length ? <div ref={board} className="grid max-h-[248px] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
+      {items.map((v, i) => {
+        const on = exact && exact.no === v.no, dim = !fits(v);
+        return <button key={v.id} type="button" role="option" aria-selected={Boolean(on)} tabIndex={-1} onClick={() => onChoose(v.no)} title={`${v.no}번 ${v.name}`}
+          style={{ animationDelay: Math.min(i, 14) * 18 + 'ms', animationFillMode: 'both' }}
+          className={cn('group flex min-w-0 items-center gap-2 rounded-xl border px-2 py-1.5 text-left transition-all duration-150 animate-in fade-in slide-in-from-top-1',
+            on ? 'scale-[1.02] border-[#13406E] bg-[#13406E] text-white shadow-[0_4px_14px_rgba(19,64,110,0.35)]'
+              : v.warn ? 'border-[#F0D9AE] bg-[#FFF8EC] text-[#8A5B12] hover:border-[#A5620C]'
+                : 'border-[#E6E8EC] bg-white text-[#16202A] hover:-translate-y-px hover:border-[#13406E] hover:shadow-sm',
+            dim && 'opacity-30')}>
+          <span className={cn('flex h-7 min-w-[28px] shrink-0 items-center justify-center rounded-lg px-1 text-[14px] font-bold tabular-nums',
+            on ? 'bg-white/20 text-white' : v.warn ? 'bg-[#FDEBC8] text-[#8A5B12]' : 'bg-[#EEF3F9] text-[#13406E] group-hover:bg-[#13406E] group-hover:text-white')}>{v.no}</span>
+          <span className="truncate text-[13px] font-medium">{v.name}</span>
+        </button>;
+      })}
+    </div> : <p className="px-1 py-3 text-[12px] text-[#8A93A0]">거래처가 없습니다. 번호 바꾸기에서 추가하세요.</p>}
+  </div>;
 }
 
 // 번호표: 번호 바꾸기(겹치면 맞바꿈), 새 거래처 추가(다음 번호)
@@ -381,8 +412,9 @@ function LedgerTab({ tick }) {
   const [colorInk, setColorInk] = useState(readColorInk());
   const [showPrice, setShowPrice] = useState(readShowUnitPrice());
   const [limit, setLimit] = useState(30);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState('');
   const [result, setResult] = useState(null);
+  const [printed, setPrinted] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => { listPurchaseDays().then(setDays).catch((err) => setError(friendlyError(err) || '날짜를 불러오지 못했습니다.')); }, [tick]);
@@ -393,13 +425,35 @@ function LedgerTab({ tick }) {
   const pick = (list) => setSelected(new Set(list.filter((d) => have.has(d))));
   const lastWeek = Array.from({ length: 7 }, (_, i) => addDays(today, -i));
 
+  const cleanErr = (err, fallback) => String(err?.message || err).replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') || fallback;
   const run = async () => {
-    setBusy(true); setError(''); setResult(null);
+    setBusy('save'); setError(''); setResult(null); setPrinted(null);
     try {
       const res = await local.saveLedgerDays({ dates: [...selected], colorInk, showUnitPrice: showPrice });
       if (!res?.canceled) setResult(res);
-    } catch (err) { setError(String(err?.message || err).replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') || '엑셀을 만들지 못했습니다.'); }
-    finally { setBusy(false); }
+    } catch (err) { setError(cleanErr(err, '엑셀을 만들지 못했습니다.')); }
+    finally { setBusy(''); }
+  };
+  // 바로 인쇄: 저장 위치를 묻지 않고 기본 프린터로 보낸다
+  const printNow = async () => {
+    const printer = await local.defaultPrinter?.().catch(() => '');
+    const days = [...selected].sort();
+    const ok = await confirmDialog({
+      title: `${days.length}일치 매입 양식을 인쇄할까요?`,
+      description: `${days.map(formatDayKo).join(', ')}\n${printer ? `프린터: ${printer} (기본 프린터)` : '기본 프린터로 보냅니다.'}\n날짜마다 따로, 저장하는 엑셀 양식과 똑같이 인쇄됩니다.`,
+      confirmLabel: '인쇄', cancelLabel: '취소',
+    });
+    if (!ok) return;
+    setBusy('print'); setError(''); setResult(null); setPrinted(null);
+    try { setPrinted({ ...(await local.printLedgerDays({ dates: days, colorInk, showUnitPrice: showPrice })), printer }); }
+    catch (err) { setError(cleanErr(err, '인쇄하지 못했습니다.')); }
+    finally { setBusy(''); }
+  };
+  const printOne = async (f) => {
+    setBusy('print:' + f.path); setError('');
+    try { await local.printSaved(f.path); setPrinted({ files: [f], empty: [] }); }
+    catch (err) { setError(cleanErr(err, '인쇄하지 못했습니다.')); }
+    finally { setBusy(''); }
   };
 
   if (!days) return <div className="flex h-full items-center justify-center">{error ? <p className="text-[12.5px] text-[#B23B2E]">{error}</p> : <Loader2 className="h-5 w-5 animate-spin text-[#13406E]" />}</div>;
@@ -430,9 +484,15 @@ function LedgerTab({ tick }) {
         <ul className="mt-1 space-y-0.5">{result.files.map((f) => <li key={f.path} className="flex items-center gap-2">
           <span className="tabular-nums">{formatDayKo(f.date)} · {f.count}건</span>
           <button type="button" onClick={() => local.openSaved(f.path)} className="ml-auto font-medium underline">열기</button>
+          {local.printSaved && <button type="button" disabled={Boolean(busy)} onClick={() => printOne(f)} className="inline-flex items-center gap-0.5 font-medium underline disabled:opacity-50"><Printer className="h-3 w-3" />{busy === 'print:' + f.path ? '보내는 중…' : '인쇄'}</button>}
         </li>)}</ul>
         <button type="button" onClick={() => local.openSaved(result.files[0]?.path || result.folder, { reveal: true })} className="mt-1.5 inline-flex items-center gap-1 font-medium underline"><FolderOpen className="h-3.5 w-3.5" />저장한 폴더 보기</button>
         {result.empty?.length > 0 && <p className="mt-1 text-[#8A5B12]">기록이 없어 건너뛴 날: {result.empty.map(formatDayKo).join(', ')}</p>}
+      </div>}
+      {printed && <div role="status" className="rounded-xl border border-[#CFE6D8] bg-[#F1FAF4] px-3 py-2.5 text-[12.5px] text-[#1F6B40]">
+        <p className="flex items-center gap-1.5 font-semibold"><Printer className="h-4 w-4" />{printed.files.length}일치를 프린터로 보냈습니다.</p>
+        {printed.files.length > 0 && <p className="mt-0.5 tabular-nums">{printed.files.map((f) => formatDayKo(f.date)).join(', ')}{printed.printer ? ` · ${printed.printer}` : ''}</p>}
+        {printed.empty?.length > 0 && <p className="mt-1 text-[#8A5B12]">기록이 없어 건너뛴 날: {printed.empty.map(formatDayKo).join(', ')}</p>}
       </div>}
       {error && <p role="alert" className="rounded-xl border border-[#F3D2CE] bg-[#FDF3F2] px-3 py-2 text-[12.5px] text-[#B23B2E]">{error}</p>}
     </div>
@@ -441,11 +501,18 @@ function LedgerTab({ tick }) {
         <label className="flex items-center gap-1.5"><input type="checkbox" checked={colorInk} onChange={(e) => setColorInk(e.target.checked)} className="accent-[#13406E]" />컬러 인쇄</label>
         <label className="flex items-center gap-1.5"><input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} className="accent-[#13406E]" />단가 표시</label>
       </div>
-      <button type="button" onClick={run} disabled={!selected.size || busy} className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-[#13406E] text-[13.5px] font-semibold text-white transition hover:bg-[#0F3358] disabled:opacity-40">
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
-        {selected.size ? `${selected.size}일치 매입 양식 뽑기` : '날짜를 고르세요'}
-      </button>
-      {selected.size > 1 && <p className="text-center text-[11px] text-[#8A93A0]">날짜마다 엑셀 파일 하나씩, 고른 폴더에 저장합니다.</p>}
+      <div className="flex gap-2">
+        <button type="button" onClick={run} disabled={!selected.size || Boolean(busy)} className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#13406E] bg-white text-[13px] font-semibold text-[#13406E] transition hover:bg-[#EEF3F9] disabled:opacity-40">
+          {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
+          {selected.size ? `${selected.size}일치 엑셀 저장` : '엑셀 저장'}
+        </button>
+        {local.printLedgerDays && <button type="button" onClick={printNow} disabled={!selected.size || Boolean(busy)} className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#13406E] text-[13px] font-semibold text-white transition hover:bg-[#0F3358] disabled:opacity-40">
+          {busy === 'print' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
+          {busy === 'print' ? '인쇄 보내는 중…' : selected.size ? `${selected.size}일치 바로 인쇄` : '바로 인쇄'}
+        </button>}
+      </div>
+      {!selected.size && <p className="text-center text-[11px] text-[#8A93A0]">위에서 날짜를 고르세요.</p>}
+      {selected.size > 1 && <p className="text-center text-[11px] text-[#8A93A0]">날짜마다 따로. 저장은 고른 폴더에, 인쇄는 기본 프린터로.</p>}
     </footer>
   </div>;
 }
