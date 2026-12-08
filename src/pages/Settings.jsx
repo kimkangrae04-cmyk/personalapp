@@ -1,6 +1,7 @@
 import DataManager from '@/components/DataManager';
 import FormTemplates from '@/components/FormTemplates';
 import UpdatePanel from '@/components/AppUpdate';
+import WidgetSettings from '@/components/WidgetSettings';
 import FacetManagerModal from '@/components/FacetManagerModal';
 import { useState } from 'react';
 import { Check, Settings as SettingsIcon } from 'lucide-react';
@@ -50,6 +51,7 @@ export default function Settings() {
       {message && <p role="status" className="text-sm text-green-700">{message}</p>}
       <button type="submit" className="inline-flex items-center gap-2 rounded-xl bg-[#13406E] px-5 py-3 text-sm text-white"><Check className="h-4 w-4" />설정 저장</button>
     </form>
+    <WidgetSettings />
     <DataManager />
     <FormTemplates />
     <UpdatePanel />

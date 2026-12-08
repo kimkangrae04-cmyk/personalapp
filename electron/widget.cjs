@@ -4,8 +4,16 @@ const { app, BrowserWindow, Tray, Menu, globalShortcut, screen, nativeImage } = 
 const path = require('path');
 const fs = require('fs');
 
-const SHORTCUT = 'Control+Alt+M';
-const DEFAULTS = { bounds: null, pinned: true, keepInTray: true, toldTray: false, restore: null };
+// 고를 수 있는 단축키. 다른 프로그램이 이미 쓰고 있으면 등록이 안 되므로 바꿀 수 있게 한다.
+const SHORTCUTS = {
+  'Control+Alt+M': 'Ctrl+Alt+M',
+  'Control+Shift+Space': 'Ctrl+Shift+Space',
+  'Control+Alt+Space': 'Ctrl+Alt+Space',
+  'Control+Shift+Q': 'Ctrl+Shift+Q',
+  'Alt+Q': 'Alt+Q',
+  'F9': 'F9',
+};
+const DEFAULTS = { bounds: null, pinned: true, keepInTray: true, toldTray: false, restore: null, shortcut: 'Control+Alt+M' };
 
 function createWidgetHost({ preload, loadInto, iconPath, showMain, quit }) {
   const settingsFile = path.join(app.getPath('userData'), 'widget.json');
@@ -16,6 +24,7 @@ function createWidgetHost({ preload, loadInto, iconPath, showMain, quit }) {
   let widget = null;
   let tray = null;
   let shortcutOk = false;
+  let lastFired = null; // 단축키가 실제로 눌려 프로그램에 닿은 마지막 시각(문제 확인용)
 
   function defaultBounds() {
     const area = screen.getPrimaryDisplay().workArea;
@@ -55,12 +64,26 @@ function createWidgetHost({ preload, loadInto, iconPath, showMain, quit }) {
   function show() {
     if (!widget || widget.isDestroyed()) { create(); return; }
     if (widget.isMinimized()) widget.restore();
+    // 저장된 위치가 화면 밖이면(모니터를 뗀 경우) 보이는 곳으로
+    const b = widget.getBounds(), vb = visibleBounds(b);
+    if (vb !== b) widget.setBounds(vb);
     widget.show();
+    // 윈도우는 뒤에 있는 프로그램이 창을 앞으로 가져오는 것을 막을 때가 있다: 잠깐 맨 위로 올렸다가 원래대로
+    widget.setAlwaysOnTop(true, 'screen-saver');
+    widget.moveTop();
     widget.focus();
+    widget.webContents.focus();
+    setTimeout(() => { if (widget && !widget.isDestroyed()) widget.setAlwaysOnTop(settings.pinned, 'floating'); }, 400);
     widget.webContents.send('widget:shown');
   }
 
   function hide() { if (widget && !widget.isDestroyed()) widget.hide(); }
+
+  function onShortcut() {
+    lastFired = new Date().toISOString();
+    toggle();
+    broadcast();
+  }
 
   function toggle() {
     if (widget && !widget.isDestroyed() && widget.isVisible() && widget.isFocused()) hide();
@@ -80,12 +103,12 @@ function createWidgetHost({ preload, loadInto, iconPath, showMain, quit }) {
   function refreshTray() {
     if (!tray) return;
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: '빠른 매입 열기' + (shortcutOk ? '  (Ctrl+Alt+M)' : ''), click: show },
+      { label: '빠른 매입 열기' + (shortcutOk ? `  (${SHORTCUTS[settings.shortcut]})` : ''), click: show },
       { label: '거래 관리자 열기', click: () => showMain() },
       { type: 'separator' },
-      { label: '빠른 매입 창 항상 위에', type: 'checkbox', checked: settings.pinned, click: (i) => setPinned(i.checked) },
-      { label: '창을 닫아도 트레이에 남기', type: 'checkbox', checked: settings.keepInTray, click: (i) => { settings.keepInTray = i.checked; save(); } },
-      { label: '윈도우 시작할 때 빠른 매입 켜기', type: 'checkbox', checked: openAtLogin(), click: (i) => setOpenAtLogin(i.checked) },
+      { label: '빠른 매입 창 항상 위에', type: 'checkbox', checked: settings.pinned, click: (i) => { setPinned(i.checked); broadcast(); } },
+      { label: '창을 닫아도 트레이에 남기기', type: 'checkbox', checked: settings.keepInTray, click: (i) => { settings.keepInTray = i.checked; save(); broadcast(); } },
+      { label: '윈도우 시작할 때 빠른 매입 켜기', type: 'checkbox', checked: openAtLogin(), click: (i) => { setOpenAtLogin(i.checked); broadcast(); } },
       { type: 'separator' },
       { label: '끝내기', click: () => quit() },
     ]));
@@ -100,8 +123,43 @@ function createWidgetHost({ preload, loadInto, iconPath, showMain, quit }) {
       tray.on('click', toggle);
       tray.on('double-click', () => showMain());
     } catch (err) { console.error('tray failed', err); tray = null; }
-    try { shortcutOk = globalShortcut.register(SHORTCUT, toggle); } catch { shortcutOk = false; }
+    registerShortcut(settings.shortcut);
     refreshTray();
+  }
+
+  function registerShortcut(acc) {
+    if (!SHORTCUTS[acc]) acc = DEFAULTS.shortcut;
+    try { if (settings.shortcut && globalShortcut.isRegistered(settings.shortcut)) globalShortcut.unregister(settings.shortcut); } catch { /* 없음 */ }
+    let ok = false;
+    try { ok = globalShortcut.register(acc, onShortcut); } catch { ok = false; }
+    shortcutOk = ok;
+    settings.shortcut = acc; save();
+    refreshTray();
+    return ok;
+  }
+
+  // 화면(본 창 설정·위젯)에 지금 상태를 알린다
+  function broadcast() {
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('widget:state', state());
+  }
+
+  function state() {
+    return {
+      pinned: settings.pinned, keepInTray: settings.keepInTray, openAtLogin: openAtLogin(),
+      shortcut: shortcutOk ? SHORTCUTS[settings.shortcut] : '', shortcutKey: settings.shortcut, shortcutOk,
+      shortcuts: Object.entries(SHORTCUTS).map(([key, label]) => ({ key, label })), lastFired,
+    };
+  }
+
+  // 화면에서 바꾸는 설정. 같은 단축키를 다시 고르면 등록을 다시 시도한다.
+  function update(patch = {}) {
+    if (patch.shortcut !== undefined) registerShortcut(patch.shortcut);
+    if (patch.pinned !== undefined) setPinned(patch.pinned);
+    if (patch.keepInTray !== undefined) { settings.keepInTray = Boolean(patch.keepInTray); save(); }
+    if (patch.openAtLogin !== undefined) setOpenAtLogin(patch.openAtLogin);
+    refreshTray();
+    broadcast();
+    return state();
   }
 
   // 본 창을 처음 닫았을 때 한 번만: 트레이에 남아 있다고 알린다(윈도우 알림 풍선)
@@ -131,7 +189,7 @@ function createWidgetHost({ preload, loadInto, iconPath, showMain, quit }) {
     setup, dispose, tellStillRunning, rememberForRestart, takeRestore, show, hide, toggle, setPinned,
     get window() { return widget && !widget.isDestroyed() ? widget : null; },
     get keepInTray() { return Boolean(tray) && settings.keepInTray; },
-    state: () => ({ pinned: settings.pinned, shortcut: shortcutOk ? 'Ctrl+Alt+M' : '' }),
+    state, update,
   };
 }
 

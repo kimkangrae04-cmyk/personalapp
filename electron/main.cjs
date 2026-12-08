@@ -135,6 +135,7 @@ function registerIpc() {
   ipcMain.handle('widget:hide', () => widgetHost.hide());
   ipcMain.handle('widget:show', () => widgetHost.show());
   ipcMain.handle('widget:pin', (_e, on) => widgetHost.setPinned(on));
+  ipcMain.handle('widget:update', (_e, patch) => widgetHost.update(patch || {}));
   ipcMain.handle('main:show', (_e, route) => { showMain(typeof route === 'string' ? route : ''); });
 
   // 일별 매입 양식(매입 내역 엑셀)을 날짜마다 한 파일씩 저장. 하루면 파일 위치를, 여러 날이면 폴더를 묻는다.

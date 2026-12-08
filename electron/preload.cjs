@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('tmLocal', {
     show: () => ipcRenderer.invoke('widget:show'),
     hide: () => ipcRenderer.invoke('widget:hide'),
     pin: (on) => ipcRenderer.invoke('widget:pin', on),
+    update: (patch) => ipcRenderer.invoke('widget:update', patch),
+    onState: (cb) => { const h = (_e, st) => cb(st); ipcRenderer.on('widget:state', h); return () => ipcRenderer.removeListener('widget:state', h); },
     onShown: (cb) => { const h = () => cb(); ipcRenderer.on('widget:shown', h); return () => ipcRenderer.removeListener('widget:shown', h); },
   },
   showMain: (route) => ipcRenderer.invoke('main:show', route),
