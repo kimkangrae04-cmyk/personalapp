@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 
 const SHORTCUT = 'Control+Alt+M';
-const DEFAULTS = { bounds: null, pinned: true, keepInTray: true, toldTray: false };
+const DEFAULTS = { bounds: null, pinned: true, keepInTray: true, toldTray: false, restore: null };
 
 function createWidgetHost({ preload, loadInto, iconPath, showMain, quit }) {
   const settingsFile = path.join(app.getPath('userData'), 'widget.json');
@@ -111,13 +111,24 @@ function createWidgetHost({ preload, loadInto, iconPath, showMain, quit }) {
     try { tray.displayBalloon({ title: '거래 관리자는 트레이에서 계속 실행 중입니다', content: 'Ctrl+Alt+M으로 빠른 매입을 열 수 있습니다. 완전히 끝내려면 트레이 아이콘 → 끝내기.' }); } catch { /* 지원하지 않는 환경 */ }
   }
 
+  // 업데이트 설치(다시 시작) 직전에 열려 있던 창을 적어 두고, 다시 켜졌을 때 그대로 연다
+  function rememberForRestart({ main }) {
+    settings.restore = { widget: Boolean(widget && !widget.isDestroyed() && widget.isVisible()), main: Boolean(main) };
+    save();
+  }
+  function takeRestore() {
+    const r = settings.restore;
+    if (r) { settings.restore = null; save(); }
+    return r;
+  }
+
   function dispose() {
     try { globalShortcut.unregisterAll(); } catch { /* 이미 해제 */ }
     if (tray) { tray.destroy(); tray = null; }
   }
 
   return {
-    setup, dispose, tellStillRunning, show, hide, toggle, setPinned,
+    setup, dispose, tellStillRunning, rememberForRestart, takeRestore, show, hide, toggle, setPinned,
     get window() { return widget && !widget.isDestroyed() ? widget : null; },
     get keepInTray() { return Boolean(tray) && settings.keepInTray; },
     state: () => ({ pinned: settings.pinned, shortcut: shortcutOk ? 'Ctrl+Alt+M' : '' }),

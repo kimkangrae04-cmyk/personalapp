@@ -234,10 +234,15 @@ app.whenReady().then(() => {
     quit: () => { quitting = true; app.quit(); },
   });
   widgetHost.setup();
-  // 윈도우 시작할 때(--widget) 켜졌으면 본 창 없이 빠른 매입만 띄운다
-  if (process.argv.includes('--widget')) widgetHost.show();
+  // 업데이트로 다시 켜졌으면 그 전에 열려 있던 창(본 창·빠른 매입)을 그대로 연다.
+  // 윈도우 시작할 때(--widget) 켜졌으면 본 창 없이 빠른 매입만 띄운다.
+  const restore = widgetHost.takeRestore();
+  if (restore) {
+    if (restore.widget) widgetHost.show();
+    if (restore.main || !restore.widget) createWindow();
+  } else if (process.argv.includes('--widget')) widgetHost.show();
   else createWindow();
-  setupUpdater({ getWindow: () => win, beforeInstall: () => autoBackup() });
+  setupUpdater({ beforeInstall: () => { widgetHost.rememberForRestart({ main: Boolean(win && !win.isDestroyed() && win.isVisible()) }); autoBackup(); } });
 });
 
 app.on('before-quit', () => { quitting = true; if (store) store.flush(); autoBackup(); });

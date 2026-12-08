@@ -1,13 +1,13 @@
 // 프로그램 업데이트: GitHub Releases 에 올라온 새 버전을 찾아 내려받고, 다시 시작할 때 설치한다.
 // 데이터(%APPDATA%\거래 관리자)는 건드리지 않는다. 설치 전에 자동 백업을 한 번 한다.
-const { app, ipcMain } = require('electron');
+const { app, ipcMain, BrowserWindow } = require('electron');
 
-function setupUpdater({ getWindow, beforeInstall }) {
+function setupUpdater({ beforeInstall }) {
   let state = { status: app.isPackaged ? 'idle' : 'dev', version: app.getVersion() };
   const send = (patch) => {
     state = { ...state, ...patch };
-    const w = getWindow();
-    if (w && !w.isDestroyed()) w.webContents.send('update:status', state);
+    // 본 창과 빠른 매입 위젯 모두에 같은 상태를 알린다
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('update:status', state);
   };
 
   ipcMain.handle('update:state', () => state);
