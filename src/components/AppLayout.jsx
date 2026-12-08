@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { RefreshButton } from '@/components/AppRefresh';
 import NameConflictHost from '@/components/NameConflictHost';
 import { useCart } from '@/lib/cart';
-import { UpdateBanner } from '@/components/AppUpdate';
+import { UpdateBanner, UpdateButton } from '@/components/AppUpdate';
 
 const NAV = [
   { label: '매입 내역', path: '/' },
@@ -69,6 +69,7 @@ export default function AppLayout() {
           </nav>
           {local?.widget && <button type="button" onClick={() => local.widget.show()} title="빠른 매입 위젯 (Ctrl+Alt+M)" className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#DCE4EE] px-2.5 py-1.5 text-[12.5px] font-medium text-[#13406E] hover:bg-[#EEF3F9]"><PanelRightOpen className="h-4 w-4" />빠른 매입</button>}
           <RefreshButton className="shrink-0 rounded-xl p-2 text-[#13406E] hover:bg-[#EEF3F9] disabled:opacity-60" />
+          <UpdateButton />
           <Link to="/settings" aria-label="설정" title="설정" className="shrink-0 rounded-xl p-2 text-[#13406E] hover:bg-[#EEF3F9]"><Settings className="h-5 w-5" /></Link>
         </div>
       </header>

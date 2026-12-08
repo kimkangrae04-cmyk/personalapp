@@ -16,6 +16,7 @@ import { queryClientInstance } from '@/lib/query-client';
 import { readColorInk, readShowUnitPrice } from '@/lib/print-ink';
 import { addNote, confirmPlanned, deleteNote, emptyNote, listNotes, listPlanned, listPurchaseDays, noteAmount, noteHasContent, noteProblems, reflectNotes, updateNote } from '@/lib/quick-notes';
 import { cn } from '@/lib/utils';
+import { UpdateButton } from '@/components/AppUpdate';
 
 const field = 'h-9 w-full min-w-0 rounded-lg border border-[#DDE1E7] bg-white px-2.5 text-[13px] outline-none transition placeholder:text-[#A6AEB9] focus:border-[#13406E] focus:ring-2 focus:ring-[#13406E]/10';
 const drag = { WebkitAppRegion: 'drag' };
@@ -52,6 +53,7 @@ export default function QuickWidget() {
       <span className="text-[13.5px] font-semibold tracking-[-0.01em]">빠른 매입</span>
       {shortcut && <span className="rounded-md bg-[#F1F3F6] px-1.5 py-0.5 text-[10.5px] text-[#6B7684]">{shortcut}</span>}
       <div style={noDrag} className="ml-auto flex items-center">
+        <UpdateButton compact />
         <button type="button" onClick={togglePin} title={pinned ? '항상 위 고정 끄기' : '항상 위에 고정'} aria-label={pinned ? '항상 위 고정 끄기' : '항상 위에 고정'} className={cn('rounded-lg p-1.5 hover:bg-[#EEF3F9]', pinned ? 'text-[#13406E]' : 'text-[#98A1AC]')}>{pinned ? <Pin className="h-4 w-4" /> : <PinOff className="h-4 w-4" />}</button>
         <button type="button" onClick={() => local?.showMain('')} title="거래 관리자 열기" aria-label="거래 관리자 열기" className="rounded-lg p-1.5 text-[#13406E] hover:bg-[#EEF3F9]"><ExternalLink className="h-4 w-4" /></button>
         <button type="button" onClick={() => local?.widget?.hide()} title="숨기기 (Esc)" aria-label="숨기기" className="rounded-lg p-1.5 text-[#6B7684] hover:bg-[#F3F4F6]"><X className="h-4 w-4" /></button>
