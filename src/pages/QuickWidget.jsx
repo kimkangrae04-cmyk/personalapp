@@ -5,10 +5,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Check, CheckCircle2, ExternalLink, FileSpreadsheet, FolderOpen, Loader2, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react';
 import { local } from '@/api/base44Client';
-import VendorPicker from '@/components/VendorPicker';
 import PartAutocomplete from '@/components/PartAutocomplete';
 import { candidatePatch } from '@/lib/catalog';
-import { listVendors } from '@/lib/purchases';
+import { addNumberedVendor, loadNumberedVendors, noForVendor, setVendorNumber, UNDECIDED_NO, vendorForNo } from '@/lib/widget-vendor-numbers';
+import { UNDECIDED_VENDOR } from '@/lib/purchases';
 import { calendarToday, statusForDate } from '@/lib/purchase-status';
 import { formatDayKo, friendlyError, won } from '@/lib/format';
 import { confirmDialog } from '@/lib/confirm-dialog';
@@ -73,7 +73,9 @@ export default function QuickWidget() {
 
 // ───────────────────────── 노트 ─────────────────────────
 function NotesTab({ tick }) {
-  const [vendors, setVendors] = useState([]);
+  const [vendors, setVendors] = useState([]); // [{ id, name, no }] 위젯 전용 거래처 번호
+  const [vno, setVno] = useState(''); // 거래처 번호 칸
+  const [manage, setManage] = useState(false);
   const [notes, setNotes] = useState([]);
   const [draft, setDraft] = useState(emptyNote());
   const [editing, setEditing] = useState(null); // 고치는 노트 id
@@ -86,7 +88,7 @@ function NotesTab({ tick }) {
 
   const load = useCallback(async () => {
     try {
-      const [v, n] = await Promise.all([listVendors(), listNotes()]);
+      const [v, n] = await Promise.all([loadNumberedVendors(), listNotes()]);
       setVendors(v); setNotes(n);
       setSelected((s) => new Set([...s].filter((id) => n.some((x) => x.id === id))));
     } catch (err) { setError(friendlyError(err) || '노트를 불러오지 못했습니다.'); }
@@ -94,11 +96,15 @@ function NotesTab({ tick }) {
   useEffect(() => { load(); }, [load, tick]);
 
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
+  // 번호를 바꾸거나 맞바꾸면 지금 칸의 번호가 가리키는 거래처도 다시 맞춘다
+  useEffect(() => { if (vno.trim()) setDraft((d) => ({ ...d, vendor_name: vendorForNo(vendors, vno) })); }, [vendors]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickNo = (text) => { const t = String(text).replace(/\D/g, '').slice(0, 3); setVno(t); set({ vendor_name: vendorForNo(vendors, t) }); };
   const focusPart = () => setTimeout(() => partRef.current?.querySelector('input')?.focus(), 0);
 
   const submit = async (e) => {
     e?.preventDefault();
     setError(''); setDone(null);
+    if (vno.trim() && !draft.vendor_name) { setError(`${vno}번 거래처가 없습니다. 번호표를 확인해 주세요.`); return; }
     if (!noteHasContent(draft)) { setError('품번이나 제품명(또는 메모)을 적어 주세요.'); return; }
     setBusy('save');
     try {
@@ -113,6 +119,7 @@ function NotesTab({ tick }) {
   const edit = (n) => {
     setEditing(n.id); setError('');
     setDraft({ ...emptyNote(), ...n, quantity: String(n.quantity ?? ''), unit_price: n.unit_price ? String(n.unit_price) : '' });
+    setVno(noForVendor(vendors, n.vendor_name));
     focusPart();
   };
   const remove = async (n) => {
@@ -147,8 +154,9 @@ function NotesTab({ tick }) {
 
   return <div className="flex h-full flex-col">
     <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+      {manage ? <VendorNumberManager vendors={vendors} onChanged={load} onClose={() => { setManage(false); setTimeout(() => document.getElementById('widget-vendor-no')?.focus(), 0); }} /> :
       <form onSubmit={submit} className="space-y-2 rounded-xl border border-[#E6E8EC] bg-white p-3">
-        <div className="[&_input]:h-9 [&_input]:text-[13px]"><VendorPicker value={draft.vendor_name} onChange={(v) => set({ vendor_name: v })} vendors={vendors} placeholder="거래처" allowUndecided={planned} /></div>
+        <VendorNoField vendors={vendors} value={vno} name={draft.vendor_name} planned={planned} onChange={pickNo} onEnter={focusPart} onManage={() => setManage(true)} />
         <div ref={partRef} className="grid grid-cols-2 gap-2">
           <PartAutocomplete value={draft.part_no} field="part_no" vendor={draft.vendor_name} onChange={(v) => set({ part_no: v })}
             onSelect={(c) => { const p = candidatePatch(c); setDraft((d) => ({ ...d, ...p, quantity: d.quantity || '1', unit_price: d.unit_price || p.unit_price, memo: d.memo })); }} placeholder="품번" className={field} />
@@ -167,7 +175,7 @@ function NotesTab({ tick }) {
             {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : editing ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}{editing ? '노트 고치기' : '노트 추가'} <span className="text-[11px] opacity-70">Enter</span>
           </button>
         </div>
-      </form>
+      </form>}
 
       {notes.length === 0 ? <p className="px-1 py-6 text-center text-[12.5px] leading-5 text-[#8A93A0]">적어 둔 노트가 없습니다.<br />위에서 적고 Enter를 누르면 여기에 쌓입니다.</p>
         : groups.map(([vendor, list]) => {
@@ -175,6 +183,7 @@ function NotesTab({ tick }) {
           return <section key={vendor || '_'} className="overflow-hidden rounded-xl border border-[#E6E8EC] bg-white">
             <label className="flex cursor-pointer items-center gap-2 border-b border-[#EEF0F3] bg-[#FAFBFC] px-3 py-2">
               <input type="checkbox" checked={all} onChange={() => toggleGroup(list)} className="h-4 w-4 accent-[#13406E]" />
+              {noForVendor(vendors, vendor) && <span className="rounded-md bg-[#13406E] px-1.5 text-[11px] font-semibold tabular-nums text-white">{noForVendor(vendors, vendor)}</span>}
               <span className={cn('text-[12.5px] font-semibold', vendor ? 'text-[#16202A]' : 'text-[#B23B2E]')}>{vendor || '거래처 없음'}</span>
               <span className="ml-auto text-[11.5px] tabular-nums text-[#8A93A0]">{list.length}건 · {won(list.reduce((s, n) => s + noteAmount(n), 0))}</span>
             </label>
@@ -220,6 +229,94 @@ function NotesTab({ tick }) {
         {chosen.length ? `고른 ${chosen.length}건 ${planned ? '매입 예정 등록' : '매입 반영'}` : '반영할 노트를 고르세요'}
       </button>
     </footer>
+  </div>;
+}
+
+// 거래처 번호 칸: 숫자만 치면 이름이 바로 보이고, 아래 번호표를 눌러 고를 수도 있다
+function VendorNoField({ vendors, value, name, planned, onChange, onEnter, onManage }) {
+  const unknown = value.trim() && !name;
+  const undecidedOff = name === UNDECIDED_VENDOR && !planned;
+  return <div>
+    <div className="flex items-stretch gap-2">
+      <input id="widget-vendor-no" autoFocus aria-label="거래처 번호" inputMode="numeric" autoComplete="off" value={value} placeholder="번호"
+        onChange={(e) => onChange(e.target.value)} onFocus={(e) => e.target.select()}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (name) onEnter(); } }}
+        className="h-10 w-[68px] shrink-0 rounded-lg border border-[#DDE1E7] bg-white text-center text-[17px] font-semibold tabular-nums outline-none transition placeholder:text-[13px] placeholder:font-normal placeholder:text-[#A6AEB9] focus:border-[#13406E] focus:ring-2 focus:ring-[#13406E]/10" />
+      <div className={cn('flex min-w-0 flex-1 items-center rounded-lg border px-3 text-[13.5px]',
+        unknown || undecidedOff ? 'border-[#F3D2CE] bg-[#FDF3F2] text-[#B23B2E]' : name ? 'border-[#CFE0F1] bg-[#EEF5FC] font-semibold text-[#13406E]' : 'border-dashed border-[#DDE1E7] text-[#A6AEB9]')}>
+        <span className="truncate">{unknown ? `${value}번 거래처가 없습니다` : undecidedOff ? '미정은 미래 날짜만 됩니다' : name || '거래처 번호를 치세요'}</span>
+      </div>
+      <button type="button" onClick={onManage} title="거래처 번호 보기·바꾸기·추가" className="shrink-0 rounded-lg border border-[#DDE1E7] px-2 text-[11.5px] font-medium text-[#5C6672] hover:border-[#13406E] hover:text-[#13406E]">번호표</button>
+    </div>
+    <div className="mt-1.5 flex max-h-[64px] flex-wrap gap-1 overflow-y-auto">
+      {planned && <NoChip no={UNDECIDED_NO} name="미정" on={value === String(UNDECIDED_NO)} onClick={() => { onChange(String(UNDECIDED_NO)); onEnter(); }} warn />}
+      {vendors.map((v) => <NoChip key={v.id} no={v.no} name={v.name} on={value === String(v.no)} onClick={() => { onChange(String(v.no)); onEnter(); }} />)}
+      {!vendors.length && <p className="text-[11.5px] text-[#8A93A0]">거래처가 없습니다. 번호표에서 추가하세요.</p>}
+    </div>
+  </div>;
+}
+
+function NoChip({ no, name, on, onClick, warn }) {
+  return <button type="button" tabIndex={-1} onClick={onClick} title={`${no}번 ${name}`}
+    className={cn('inline-flex max-w-[150px] items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11.5px] transition',
+      on ? 'border-[#13406E] bg-[#13406E] text-white' : warn ? 'border-[#F0D9AE] bg-[#FFF8EC] text-[#8A5B12] hover:border-[#A5620C]' : 'border-[#E3E6EB] bg-white text-[#3F4954] hover:border-[#13406E]')}>
+    <b className="tabular-nums">{no}</b><span className="truncate">{name}</span>
+  </button>;
+}
+
+// 번호표: 번호 바꾸기(겹치면 맞바꿈), 새 거래처 추가(다음 번호)
+function VendorNumberManager({ vendors, onChanged, onClose }) {
+  const [edits, setEdits] = useState({});
+  const [newName, setNewName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [error, setError] = useState('');
+  const [q, setQ] = useState('');
+  const shown = vendors.filter((v) => !q.trim() || v.name.toLowerCase().includes(q.trim().toLowerCase()) || String(v.no) === q.trim());
+  const commit = async (v) => {
+    const text = edits[v.id];
+    if (text === undefined || text === String(v.no)) return;
+    setBusy(true); setError(''); setMsg('');
+    try {
+      const other = vendors.find((x) => String(x.no) === text && x.id !== v.id);
+      await setVendorNumber(vendors, v, text);
+      setMsg(other ? `${v.name} ↔ ${other.name} 번호를 맞바꿨습니다.` : `${v.name}: ${text}번`);
+      setEdits((e) => { const x = { ...e }; delete x[v.id]; return x; });
+      await onChanged();
+    } catch (err) { setError(friendlyError(err) || '번호를 바꾸지 못했습니다.'); }
+    finally { setBusy(false); }
+  };
+  const add = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError(''); setMsg('');
+    try { const v = await addNumberedVendor(vendors, newName); setMsg(`${v.name}: ${v.no}번`); setNewName(''); await onChanged(); }
+    catch (err) { setError(friendlyError(err) || '추가하지 못했습니다.'); }
+    finally { setBusy(false); }
+  };
+  return <div className="space-y-2 rounded-xl border border-[#E6E8EC] bg-white p-3">
+    <div className="flex items-center gap-2">
+      <p className="text-[13px] font-semibold">거래처 번호표</p>
+      <span className="text-[11px] text-[#8A93A0]">빠른 매입에서만 씁니다</span>
+      <button type="button" onClick={onClose} className="ml-auto rounded-lg bg-[#13406E] px-3 py-1 text-[12px] font-medium text-white">완료</button>
+    </div>
+    <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="이름이나 번호로 찾기" className={field} />
+    <ul className="max-h-[260px] divide-y divide-[#F0F2F5] overflow-y-auto rounded-lg border border-[#EEF0F3]">
+      {shown.map((v) => <li key={v.id} className="flex items-center gap-2 px-2 py-1.5">
+        <input aria-label={v.name + ' 번호'} inputMode="numeric" value={edits[v.id] ?? String(v.no)} disabled={busy}
+          onChange={(e) => setEdits((x) => ({ ...x, [v.id]: e.target.value.replace(/\D/g, '').slice(0, 3) }))}
+          onBlur={() => commit(v)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(v); } }}
+          className="h-8 w-14 shrink-0 rounded-md border border-[#DDE1E7] text-center text-[13px] font-semibold tabular-nums outline-none focus:border-[#13406E]" />
+        <span className="min-w-0 flex-1 truncate text-[13px]">{v.name}</span>
+      </li>)}
+      {!shown.length && <li className="px-2 py-3 text-center text-[12px] text-[#8A93A0]">없습니다</li>}
+    </ul>
+    <form onSubmit={add} className="flex gap-2">
+      <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="새 거래처 이름" className={field} />
+      <button type="submit" disabled={busy || !newName.trim()} className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#13406E] px-3 text-[12.5px] font-medium text-[#13406E] disabled:opacity-40"><Plus className="h-3.5 w-3.5" />추가</button>
+    </form>
+    <p className="text-[11px] leading-4 text-[#8A93A0]">번호를 고치고 Enter. 이미 쓰는 번호로 바꾸면 두 거래처가 맞바꿉니다. 0번은 미정(미래 날짜만)입니다.</p>
+    {msg && <p role="status" className="text-[12px] text-[#1F6B40]">{msg}</p>}
+    {error && <p role="alert" className="text-[12px] text-[#B23B2E]">{error}</p>}
   </div>;
 }
 
