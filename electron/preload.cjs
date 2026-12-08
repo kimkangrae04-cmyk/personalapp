@@ -37,5 +37,8 @@ contextBridge.exposeInMainWorld('tmLocal', {
   onDbChanged: (cb) => { const h = (_e, info) => cb(info); ipcRenderer.on('db:changed', h); return () => ipcRenderer.removeListener('db:changed', h); },
   saveLedgerDays: (opts) => ipcRenderer.invoke('ledger:saveDays', opts),
   openSaved: (p, opts) => ipcRenderer.invoke('openSaved', p, opts),
+  printLedgerDays: (opts) => ipcRenderer.invoke('ledger:printDays', opts),
+  printSaved: (p) => ipcRenderer.invoke('printSaved', p),
+  defaultPrinter: () => ipcRenderer.invoke('printer:default'),
   onImportProgress: (cb) => { const h = (_e, text) => cb(text); ipcRenderer.on('import:progress', h); return () => ipcRenderer.removeListener('import:progress', h); },
 });
