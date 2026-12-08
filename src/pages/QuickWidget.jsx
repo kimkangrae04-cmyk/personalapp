@@ -270,26 +270,26 @@ function VendorBoard({ items, typed, onChoose, onManage }) {
   useEffect(() => { if (exact) board.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [exact]);
   return <div id="widget-vendor-board" role="listbox" aria-label="거래처 번호판"
     onPointerDown={(e) => e.preventDefault()}
-    className="absolute inset-x-0 top-full z-40 mt-2 origin-top rounded-2xl border border-[#DCE4EE] bg-white/95 p-2.5 shadow-[0_18px_44px_rgba(16,32,54,0.22)] backdrop-blur animate-in fade-in zoom-in-95 slide-in-from-top-2 duration-200 ease-out">
+    className="absolute inset-x-0 top-full z-40 mt-1.5 origin-top rounded-xl border border-[#DCE4EE] bg-white/95 p-1.5 shadow-[0_14px_36px_rgba(16,32,54,0.22)] backdrop-blur animate-in fade-in zoom-in-95 slide-in-from-top-2 duration-200 ease-out">
     <span aria-hidden className="absolute -top-[7px] left-[26px] h-3 w-3 rotate-45 border-l border-t border-[#DCE4EE] bg-white" />
-    <div className="mb-2 flex items-center gap-2 px-1">
-      <span className="text-[12px] font-semibold text-[#13406E]">거래처 번호</span>
-      <span className="text-[11px] text-[#8A93A0]">{typed ? (exact ? 'Enter로 고르기' : hits ? `${typed}…으로 시작 ${hits}곳` : '맞는 번호가 없습니다') : '숫자를 치거나 눌러서 고르세요'}</span>
+    <div className="mb-1 flex items-center gap-2 px-1">
+      <span className="text-[11.5px] font-semibold text-[#13406E]">거래처 번호</span>
+      <span className="text-[10.5px] text-[#8A93A0]">{typed ? (exact ? 'Enter로 고르기' : hits ? `${typed}…으로 시작 ${hits}곳` : '맞는 번호가 없습니다') : '숫자를 치거나 눌러서 고르세요'}</span>
       <button type="button" onClick={onManage} className="ml-auto text-[11px] text-[#6B7684] underline-offset-2 hover:text-[#13406E] hover:underline">번호 바꾸기</button>
     </div>
-    {items.length ? <div ref={board} className="grid max-h-[248px] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
+    {items.length ? <div ref={board} className="grid max-h-[min(62vh,440px)] grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-1 overflow-y-auto">
       {items.map((v, i) => {
         const on = exact && exact.no === v.no, dim = !fits(v);
         return <button key={v.id} type="button" role="option" aria-selected={Boolean(on)} tabIndex={-1} onClick={() => onChoose(v.no)} title={`${v.no}번 ${v.name}`}
-          style={{ animationDelay: Math.min(i, 14) * 18 + 'ms', animationFillMode: 'both' }}
-          className={cn('group flex min-w-0 items-center gap-2 rounded-xl border px-2 py-1.5 text-left transition-all duration-150 animate-in fade-in slide-in-from-top-1',
-            on ? 'scale-[1.02] border-[#13406E] bg-[#13406E] text-white shadow-[0_4px_14px_rgba(19,64,110,0.35)]'
+          style={{ animationDelay: Math.min(i, 20) * 10 + 'ms', animationFillMode: 'both' }}
+          className={cn('group flex h-[30px] min-w-0 items-center gap-1.5 rounded-lg border pl-1 pr-1.5 text-left transition-all duration-150 animate-in fade-in slide-in-from-top-1',
+            on ? 'border-[#13406E] bg-[#13406E] text-white shadow-[0_3px_10px_rgba(19,64,110,0.35)]'
               : v.warn ? 'border-[#F0D9AE] bg-[#FFF8EC] text-[#8A5B12] hover:border-[#A5620C]'
-                : 'border-[#E6E8EC] bg-white text-[#16202A] hover:-translate-y-px hover:border-[#13406E] hover:shadow-sm',
+                : 'border-[#E6E8EC] bg-white text-[#16202A] hover:border-[#13406E] hover:bg-[#F7FAFD]',
             dim && 'opacity-30')}>
-          <span className={cn('flex h-7 min-w-[28px] shrink-0 items-center justify-center rounded-lg px-1 text-[14px] font-bold tabular-nums',
+          <span className={cn('flex h-[22px] min-w-[24px] shrink-0 items-center justify-center rounded-md px-1 text-[12.5px] font-bold tabular-nums',
             on ? 'bg-white/20 text-white' : v.warn ? 'bg-[#FDEBC8] text-[#8A5B12]' : 'bg-[#EEF3F9] text-[#13406E] group-hover:bg-[#13406E] group-hover:text-white')}>{v.no}</span>
-          <span className="truncate text-[13px] font-medium">{v.name}</span>
+          <span className="truncate text-[12.5px] font-medium tracking-[-0.01em]">{v.name}</span>
         </button>;
       })}
     </div> : <p className="px-1 py-3 text-[12px] text-[#8A93A0]">거래처가 없습니다. 번호 바꾸기에서 추가하세요.</p>}
