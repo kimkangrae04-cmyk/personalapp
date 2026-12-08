@@ -39,7 +39,7 @@ export default function PartAutocomplete({ value, field, vendor, onChange, onSel
   const choose=item=>{const f=flagsOf(partKey(item));if(f.hazard){setOpen(false);alertHazard([{key:partKey(item),name:[item.part_no,item.manufacturer,item.product_name].filter(Boolean).join(' · '),hazard:f.hazard}]);return;}onSelect(item);setOpen(false);};
   const show=open && String(value || '').trim() && position;
   return <>
-    <input ref={anchor} value={value || ''} onChange={e=>{onChange(e.target.value);setOpen(true);setActive(0);}} onFocus={()=>setOpen(true)} onBlur={()=>setOpen(false)}
+    <input ref={anchor} value={value || ''} onChange={e=>{onChange(e.target.value);setOpen(true);setActive(0);}} onFocus={()=>{if(!compact)setOpen(true);}} onBlur={()=>setOpen(false)}
       role="combobox" aria-label={placeholder} aria-expanded={Boolean(show)} aria-controls={listId} aria-autocomplete="list"
       aria-activedescendant={show && matches[active] ? listId+'-'+active:undefined}
       onKeyDown={e=>{

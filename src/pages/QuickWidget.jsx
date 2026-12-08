@@ -100,6 +100,8 @@ function NotesTab({ tick }) {
   // 번호를 바꾸거나 맞바꾸면 지금 칸의 번호가 가리키는 거래처도 다시 맞춘다
   useEffect(() => { if (vno.trim()) setDraft((d) => ({ ...d, vendor_name: vendorForNo(vendors, vno) })); }, [vendors]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickNo = (text) => { const t = String(text).replace(/\D/g, '').slice(0, 3); setVno(t); set({ vendor_name: vendorForNo(vendors, t) }); };
+  // 후보를 고르면 수량 칸으로(후보 창이 닫히고 다음 칸으로 바로 이어서 친다)
+  const focusQty = () => setTimeout(() => { const el = document.querySelector('input[aria-label="수량"]'); el?.focus(); el?.select(); }, 0);
   const focusPart = () => setTimeout(() => partRef.current?.querySelector('input')?.focus(), 0);
 
   const submit = async (e) => {
@@ -160,9 +162,9 @@ function NotesTab({ tick }) {
         <VendorNoField vendors={vendors} value={vno} name={draft.vendor_name} planned={planned} onChange={pickNo} onEnter={focusPart} onManage={() => setManage(true)} />
         <div ref={partRef} className="grid grid-cols-2 gap-2">
           <PartAutocomplete value={draft.part_no} field="part_no" vendor={draft.vendor_name} onChange={(v) => set({ part_no: v })}
-            onSelect={(c) => { const p = candidatePatch(c); setDraft((d) => ({ ...d, ...p, quantity: d.quantity || '1', unit_price: d.unit_price || p.unit_price, memo: d.memo })); }} placeholder="품번" className={field} compact />
+            onSelect={(c) => { const p = candidatePatch(c); setDraft((d) => ({ ...d, ...p, quantity: d.quantity || '1', unit_price: d.unit_price || p.unit_price, memo: d.memo })); focusQty(); }} placeholder="품번" className={field} compact />
           <PartAutocomplete value={draft.product_name} field="product_name" vendor={draft.vendor_name} onChange={(v) => set({ product_name: v })}
-            onSelect={(c) => { const p = candidatePatch(c); setDraft((d) => ({ ...d, ...p, quantity: d.quantity || '1', unit_price: d.unit_price || p.unit_price, memo: d.memo })); }} placeholder="제품명" className={field} compact />
+            onSelect={(c) => { const p = candidatePatch(c); setDraft((d) => ({ ...d, ...p, quantity: d.quantity || '1', unit_price: d.unit_price || p.unit_price, memo: d.memo })); focusQty(); }} placeholder="제품명" className={field} compact />
         </div>
         {draft.manufacturer && <p className="-mt-0.5 px-0.5 text-[11.5px] text-[#6B7684]">제조사 <b className="font-medium text-[#3F4954]">{draft.manufacturer}</b>{draft.oem_part_no && <> · OEM {draft.oem_part_no}</>}</p>}
         <div className="grid grid-cols-[64px_1fr] gap-2">
