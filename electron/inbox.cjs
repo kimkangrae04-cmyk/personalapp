@@ -1,0 +1,157 @@
+// 매입 받기 함: PhotoDrop(카톡 품번 카드)처럼 PC의 다른 프로그램이 매입을 넣어 달라고 할 때 쓰는 입구.
+//
+// 다른 프로그램은 거래 관리자의 data\*.json 에 직접 쓰면 안 된다(거래 관리자가 메모리의 내용으로 다시 써서 지워진다).
+// 대신 %APPDATA%\거래 관리자\inbox\ 에 요청 파일 하나(<요청 번호>.json)를 놓으면, 거래 관리자가 읽어서
+// 보통 매입과 똑같이 저장소에 넣고, 결과를 inbox\done\<요청 번호>.json 에 남긴 뒤 요청 파일을 치운다.
+//
+// 요청 파일 모양:
+//   { "v": 1, "request_id": "pd-…", "source": "PhotoDrop", "items": [
+//       { "purchase_date": "2026-12-10", "vendor_name": "원오토", "part_no": "81.27120-6198", "product_name": "ABS 센서(긴)",
+//         "manufacturer": "WABCO", "oem_part_nos": [], "quantity": 3, "unit_price": 140000, "memo": "" } ] }
+//
+// 지키는 것
+//  - 덮어쓰지 않는다: 기존 기록은 건드리지 않고 새 기록만 더한다(store.create).
+//  - 두 번 들어가지 않는다: 들어간 기록마다 inbox_ref(요청 번호#순서)를 남기고, 같은 inbox_ref가 이미 있으면 넣지 않는다.
+//    같은 요청 파일을 다시 놓거나, 넣는 도중 꺼졌다 켜져도 한 번만 들어간다.
+//  - 화면의 매입 저장과 같은 규칙: 거래처 '미정'은 미래 날짜만, 위험 품목은 넣지 않음,
+//    품번이 있는 부품의 이름이 등록된 이름과 다르면 등록된 이름으로(비어 있으면 등록된 이름으로 채움),
+//    없는 거래처·제조사는 목록에 더함. (이름 자체를 바꾸는 것은 거래 관리자 화면에서만)
+const fs = require('fs');
+const path = require('path');
+
+const clean = (v) => String(v ?? '').trim();
+const lower = (v) => clean(v).toLocaleLowerCase();
+const num = (v) => { const n = Number(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0; };
+const partKey = (it) => { const no = clean(it.part_no); return JSON.stringify([no ? 'part' : 'name', lower(no || it.product_name), lower(it.manufacturer)]); };
+const HAZARD = '이 품목은 위험 품목으로 등록되었습니다. 주문이 불가합니다.';
+
+function calendarToday(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+  const get = (t) => parts.find((p) => p.type === t).value;
+  return get('year') + '-' + get('month') + '-' + get('day');
+}
+
+// 요청 하나를 저장소에 넣는다. 결과: { ok, created: [...ids], skipped: [...], errors: [...] }
+function applyRequest(store, req, today = calendarToday()) {
+  const out = { request_id: req.request_id, ok: true, created: [], skipped: [], errors: [], at: new Date().toISOString() };
+  const id = clean(req.request_id);
+  if (!/^[A-Za-z0-9_.-]{6,80}$/.test(id)) return { ...out, ok: false, errors: ['요청 번호가 올바르지 않습니다'] };
+  const items = Array.isArray(req.items) ? req.items.slice(0, 50) : [];
+  if (!items.length) return { ...out, ok: false, errors: ['넣을 매입이 없습니다'] };
+
+  const existingRefs = new Set(store.table('PurchaseItem').map((r) => r.inbox_ref).filter(Boolean));
+  // 등록된 부품 이름: 같은 부품(품번+제조사)의 가장 최근 매입 기록 → 직접 만든 부품
+  const names = new Map();
+  const byDate = [...store.table('PurchaseItem')].sort((a, b) => String(b.purchase_date || '').localeCompare(String(a.purchase_date || '')) || String(b.updated_date || b.created_date || '').localeCompare(String(a.updated_date || a.created_date || '')));
+  for (const r of byDate) { if (!clean(r.part_no) || !clean(r.product_name)) continue; const k = partKey(r); if (!names.has(k)) names.set(k, clean(r.product_name)); }
+  for (const m of store.table('ManualPart')) { if (!clean(m.part_no) || !clean(m.product_name)) continue; const k = partKey(m); if (!names.has(k)) names.set(k, clean(m.product_name)); }
+  out.names = [];
+  const hazards = new Set(store.table('PartHazard').map((h) => h.part_key));
+  const rows = [];
+  items.forEach((it, i) => {
+    const ref = id + '#' + i;
+    if (existingRefs.has(ref)) { out.skipped.push({ index: i, reason: '이미 들어간 매입' }); return; }
+    const date = clean(it.purchase_date);
+    const vendor = clean(it.vendor_name);
+    const part = clean(it.part_no), name = clean(it.product_name);
+    const qty = num(it.quantity), price = num(it.unit_price);
+    const bad = [];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) bad.push('날짜');
+    if (!vendor) bad.push('거래처');
+    else if (vendor === '미정' && !(date > today)) { out.errors.push({ index: i, reason: "거래처 '미정'은 미래 날짜(매입 예정)에만 쓸 수 있습니다" }); return; }
+    if (!part && !name) bad.push('품번 또는 제품명');
+    if (!(qty > 0)) bad.push('수량');
+    if (price < 0) bad.push('단가');
+    if (bad.length) { out.errors.push({ index: i, reason: bad.join(', ') + '을(를) 확인하세요' }); return; }
+    if (hazards.has(partKey(it))) { out.errors.push({ index: i, reason: HAZARD }); return; }
+    const oems = (Array.isArray(it.oem_part_nos) ? it.oem_part_nos : []).map(clean).filter(Boolean);
+    let productName = name;
+    const registered = part ? names.get(partKey(it)) : null;
+    if (registered && registered.toLocaleLowerCase() !== name.toLocaleLowerCase()) {
+      if (name) out.names.push({ index: i, kept: registered, asked: name });
+      productName = registered;
+    }
+    rows.push({
+      purchase_date: date,
+      purchase_status: date > today ? 'planned' : 'confirmed',
+      vendor_name: vendor,
+      part_no: part,
+      manufacturer: clean(it.manufacturer),
+      ...(oems.length ? { oem_part_no: oems[0], oem_part_nos: oems } : {}),
+      ...(clean(it.oem_manufacturer) ? { oem_manufacturer: clean(it.oem_manufacturer) } : {}),
+      product_name: productName,
+      quantity: qty,
+      unit_price: price,
+      memo: clean(it.memo),
+      inbox_ref: ref,
+      source: clean(req.source).slice(0, 40) || '다른 프로그램',
+    });
+  });
+  if (out.errors.length) out.ok = false;
+  if (!rows.length) return out;
+
+  // 거래처·제조사가 목록에 없으면 더한다(화면의 매입 저장과 같은 규칙)
+  const vendors = new Set(store.table('Vendor').map((v) => clean(v.name)));
+  for (const v of new Set(rows.map((r) => r.vendor_name))) if (v !== '미정' && !vendors.has(v)) store.create('Vendor', { name: v });
+  const mfrs = new Set(store.table('Manufacturer').map((m) => lower(m.name)));
+  for (const r of rows) for (const m of [r.manufacturer, r.oem_manufacturer]) {
+    if (clean(m) && !mfrs.has(lower(m))) { store.create('Manufacturer', { name: clean(m) }); mfrs.add(lower(m)); }
+  }
+  for (const r of rows) out.created.push(store.create('PurchaseItem', r).id);
+  return out;
+}
+
+// inbox 폴더를 지켜보다가 요청이 오면 넣는다. onChanged: 화면을 새로 고치게 알리는 함수
+function createInbox({ store, dir, onChanged, log = () => {} }) {
+  const doneDir = path.join(dir, 'done');
+  fs.mkdirSync(doneDir, { recursive: true });
+  let busy = false, again = false, watcher = null, timer = null;
+
+  function writeResult(id, result) {
+    // 결과 파일도 덮어쓰지 않는다: 같은 이름이 있으면 번호를 붙인다
+    let target = path.join(doneDir, id + '.json');
+    for (let n = 2; fs.existsSync(target); n++) target = path.join(doneDir, id + '-' + n + '.json');
+    const tmp = target + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(result, null, 1));
+    fs.renameSync(tmp, target);
+  }
+
+  function run() {
+    if (busy) { again = true; return; }
+    busy = true;
+    let changed = false;
+    try {
+      const files = fs.readdirSync(dir).filter((f) => /^[A-Za-z0-9_.-]+\.json$/.test(f)).sort();
+      for (const f of files) {
+        const full = path.join(dir, f);
+        let req;
+        try { req = JSON.parse(fs.readFileSync(full, 'utf8')); } catch (e) {
+          // 아직 쓰는 중일 수 있다: 잠시 뒤 다시 본다(1분 넘게 못 읽으면 결과에 남기고 치운다)
+          try { if (Date.now() - fs.statSync(full).mtimeMs < 60000) continue; } catch { continue; }
+          req = { request_id: f.replace(/\.json$/, ''), items: [] };
+        }
+        const id = clean(req.request_id) || f.replace(/\.json$/, '');
+        let result;
+        try { result = applyRequest(store, req); } catch (e) { result = { request_id: id, ok: false, created: [], skipped: [], errors: [String(e && e.message || e)] }; }
+        if (result.created.length) { changed = true; store.flush(); }   // 결과를 알리기 전에 디스크에 먼저 저장
+        try { writeResult(/^[A-Za-z0-9_.-]{1,80}$/.test(id) ? id : 'request', result); } catch (e) { log('inbox result', e); }
+        try { fs.unlinkSync(full); } catch (e) { log('inbox remove', e); }
+      }
+    } catch (e) { log('inbox', e); }
+    busy = false;
+    if (changed) { try { onChanged && onChanged(); } catch { /* 무시 */ } }
+    if (again) { again = false; setTimeout(run, 200); }
+  }
+
+  function start() {
+    run();
+    try { watcher = fs.watch(dir, () => { clearTimeout(timer); timer = setTimeout(run, 250); }); } catch (e) { log('inbox watch', e); }
+    // 감시가 놓치는 경우를 대비해 가끔 한 번씩 본다
+    const poll = setInterval(run, 15000);
+    return () => { clearInterval(poll); clearTimeout(timer); try { watcher && watcher.close(); } catch { /* 무시 */ } };
+  }
+
+  return { start, run };
+}
+
+module.exports = { applyRequest, createInbox, calendarToday };

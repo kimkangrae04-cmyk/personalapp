@@ -1,0 +1,58 @@
+const assert = require('assert');
+const os = require('os'), fs = require('fs'), path = require('path');
+const { Store } = require('../electron/store.cjs');
+const { applyRequest, createInbox } = require('../electron/inbox.cjs');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-inbox-'));
+const s = new Store(path.join(dir, 'data'));
+const old = s.create('PurchaseItem', { purchase_date: '2026-12-09', vendor_name: '원오토', part_no: '81.27120-6198', quantity: 3, unit_price: 140000 });
+s.create('Vendor', { name: '원오토' });
+s.create('PartHazard', { part_key: JSON.stringify(['part', 'bad-1', '']), reason: '시험용 위험 품목입니다 주문 금지 시험용' });
+const req = { v: 1, request_id: 'pd-test-0001', source: 'PhotoDrop', items: [
+  { purchase_date: '2026-12-10', vendor_name: '원오토', part_no: '81.27120-6198', product_name: 'ABS 센서(긴)', manufacturer: 'WABCO', quantity: 3, unit_price: 140000 },
+  { purchase_date: '2026-12-11', vendor_name: '새거래처', part_no: '81.47501-6079', quantity: 1, unit_price: 25000 },
+] };
+const r1 = applyRequest(s, req, '2026-12-10');
+assert.equal(r1.created.length, 2);
+const rows = s.table('PurchaseItem');
+assert.equal(rows.length, 3);
+assert.deepEqual(s.get('PurchaseItem', old.id).quantity, 3, '기존 기록은 그대로');
+assert.equal(rows.find((r) => r.inbox_ref === 'pd-test-0001#0').purchase_status, 'confirmed');
+assert.equal(rows.find((r) => r.inbox_ref === 'pd-test-0001#1').purchase_status, 'planned');
+assert.ok(s.table('Vendor').some((v) => v.name === '새거래처'));
+assert.ok(s.table('Manufacturer').some((m) => m.name === 'WABCO'));
+// 같은 요청을 다시 보내도 두 번 들어가지 않는다
+const r2 = applyRequest(s, req, '2026-12-10');
+assert.equal(r2.created.length, 0); assert.equal(r2.skipped.length, 2);
+assert.equal(s.table('PurchaseItem').length, 3);
+// 위험 품목, 빈 수량은 넣지 않는다
+const r3 = applyRequest(s, { request_id: 'pd-test-0002', items: [{ purchase_date: '2026-12-10', vendor_name: '원오토', part_no: 'BAD-1', quantity: 1 }, { purchase_date: '2026-12-10', vendor_name: '원오토', part_no: 'X1', quantity: 0 }] }, '2026-12-10');
+assert.equal(r3.created.length, 0); assert.equal(r3.errors.length, 2); assert.equal(r3.ok, false);
+assert.equal(applyRequest(s, { request_id: '../x', items: [{}] }).ok, false);
+// 폴더로 받기: 요청 파일 → 결과 파일, 요청은 치워짐, 디스크에 저장됨
+const inbox = path.join(dir, 'inbox');
+let changed = 0;
+const box = createInbox({ store: s, dir: inbox, onChanged: () => changed++ });
+fs.writeFileSync(path.join(inbox, 'pd-test-0003.json'), JSON.stringify({ request_id: 'pd-test-0003', items: [{ purchase_date: '2026-12-10', vendor_name: '원오토', part_no: '51.06500-7130', quantity: 1, unit_price: 300000 }] }));
+box.run();
+assert.ok(!fs.existsSync(path.join(inbox, 'pd-test-0003.json')));
+const res = JSON.parse(fs.readFileSync(path.join(inbox, 'done', 'pd-test-0003.json'), 'utf8'));
+assert.equal(res.ok, true); assert.equal(res.created.length, 1); assert.equal(changed, 1);
+const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'PurchaseItem.json'), 'utf8'));
+assert.equal(onDisk.length, 4);
+// 같은 요청 파일을 다시 놓아도 한 번만, 결과 파일은 덮어쓰지 않고 따로
+fs.writeFileSync(path.join(inbox, 'pd-test-0003.json'), JSON.stringify({ request_id: 'pd-test-0003', items: [{ purchase_date: '2026-12-10', vendor_name: '원오토', part_no: '51.06500-7130', quantity: 1, unit_price: 300000 }] }));
+box.run();
+assert.equal(s.table('PurchaseItem').length, 4);
+assert.ok(fs.existsSync(path.join(inbox, 'done', 'pd-test-0003-2.json')));
+// 부품명: 등록된 이름이 있으면 그 이름으로, 비어 있으면 채움. 미정은 미래만
+const r4 = applyRequest(s, { request_id: 'pd-test-0004', items: [
+  { purchase_date: '2026-12-10', vendor_name: '원오토', part_no: '81.27120-6198', manufacturer: 'WABCO', product_name: '다른 이름', quantity: 1 },
+  { purchase_date: '2026-12-10', vendor_name: '원오토', part_no: '81.27120-6198', manufacturer: 'WABCO', quantity: 1 },
+  { purchase_date: '2026-12-10', vendor_name: '미정', part_no: 'Z9', quantity: 1 },
+  { purchase_date: '2026-12-12', vendor_name: '미정', part_no: 'Z9', quantity: 1 },
+] }, '2026-12-10');
+const got = r4.created.map((id) => s.get('PurchaseItem', id));
+assert.equal(got[0].product_name, 'ABS 센서(긴)'); assert.equal(got[1].product_name, 'ABS 센서(긴)');
+assert.equal(r4.names.length, 1); assert.equal(r4.errors.length, 1); assert.equal(got[2].vendor_name, '미정');
+assert.ok(!s.table('Vendor').some((v) => v.name === '미정'));
+console.log('inbox ok');
