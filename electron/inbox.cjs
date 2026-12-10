@@ -13,7 +13,9 @@
 //  - 덮어쓰지 않는다: 기존 기록은 건드리지 않고 새 기록만 더한다(store.create).
 //  - 두 번 들어가지 않는다: 들어간 기록마다 inbox_ref(요청 번호#순서)를 남기고, 같은 inbox_ref가 이미 있으면 넣지 않는다.
 //    같은 요청 파일을 다시 놓거나, 넣는 도중 꺼졌다 켜져도 한 번만 들어간다.
-//  - 위험 품목은 넣지 않는다(화면의 매입 저장과 같은 규칙).
+//  - 화면의 매입 저장과 같은 규칙: 거래처 '미정'은 미래 날짜만, 위험 품목은 넣지 않음,
+//    품번이 있는 부품의 이름이 등록된 이름과 다르면 등록된 이름으로(비어 있으면 등록된 이름으로 채움),
+//    없는 거래처·제조사는 목록에 더함. (이름 자체를 바꾸는 것은 거래 관리자 화면에서만)
 const fs = require('fs');
 const path = require('path');
 
@@ -38,6 +40,12 @@ function applyRequest(store, req, today = calendarToday()) {
   if (!items.length) return { ...out, ok: false, errors: ['넣을 매입이 없습니다'] };
 
   const existingRefs = new Set(store.table('PurchaseItem').map((r) => r.inbox_ref).filter(Boolean));
+  // 등록된 부품 이름: 같은 부품(품번+제조사)의 가장 최근 매입 기록 → 직접 만든 부품
+  const names = new Map();
+  const byDate = [...store.table('PurchaseItem')].sort((a, b) => String(b.purchase_date || '').localeCompare(String(a.purchase_date || '')) || String(b.updated_date || b.created_date || '').localeCompare(String(a.updated_date || a.created_date || '')));
+  for (const r of byDate) { if (!clean(r.part_no) || !clean(r.product_name)) continue; const k = partKey(r); if (!names.has(k)) names.set(k, clean(r.product_name)); }
+  for (const m of store.table('ManualPart')) { if (!clean(m.part_no) || !clean(m.product_name)) continue; const k = partKey(m); if (!names.has(k)) names.set(k, clean(m.product_name)); }
+  out.names = [];
   const hazards = new Set(store.table('PartHazard').map((h) => h.part_key));
   const rows = [];
   items.forEach((it, i) => {
@@ -50,12 +58,19 @@ function applyRequest(store, req, today = calendarToday()) {
     const bad = [];
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) bad.push('날짜');
     if (!vendor) bad.push('거래처');
+    else if (vendor === '미정' && !(date > today)) { out.errors.push({ index: i, reason: "거래처 '미정'은 미래 날짜(매입 예정)에만 쓸 수 있습니다" }); return; }
     if (!part && !name) bad.push('품번 또는 제품명');
     if (!(qty > 0)) bad.push('수량');
     if (price < 0) bad.push('단가');
     if (bad.length) { out.errors.push({ index: i, reason: bad.join(', ') + '을(를) 확인하세요' }); return; }
     if (hazards.has(partKey(it))) { out.errors.push({ index: i, reason: HAZARD }); return; }
     const oems = (Array.isArray(it.oem_part_nos) ? it.oem_part_nos : []).map(clean).filter(Boolean);
+    let productName = name;
+    const registered = part ? names.get(partKey(it)) : null;
+    if (registered && registered.toLocaleLowerCase() !== name.toLocaleLowerCase()) {
+      if (name) out.names.push({ index: i, kept: registered, asked: name });
+      productName = registered;
+    }
     rows.push({
       purchase_date: date,
       purchase_status: date > today ? 'planned' : 'confirmed',
@@ -64,7 +79,7 @@ function applyRequest(store, req, today = calendarToday()) {
       manufacturer: clean(it.manufacturer),
       ...(oems.length ? { oem_part_no: oems[0], oem_part_nos: oems } : {}),
       ...(clean(it.oem_manufacturer) ? { oem_manufacturer: clean(it.oem_manufacturer) } : {}),
-      product_name: name,
+      product_name: productName,
       quantity: qty,
       unit_price: price,
       memo: clean(it.memo),
@@ -77,7 +92,7 @@ function applyRequest(store, req, today = calendarToday()) {
 
   // 거래처·제조사가 목록에 없으면 더한다(화면의 매입 저장과 같은 규칙)
   const vendors = new Set(store.table('Vendor').map((v) => clean(v.name)));
-  for (const v of new Set(rows.map((r) => r.vendor_name))) if (!vendors.has(v)) store.create('Vendor', { name: v });
+  for (const v of new Set(rows.map((r) => r.vendor_name))) if (v !== '미정' && !vendors.has(v)) store.create('Vendor', { name: v });
   const mfrs = new Set(store.table('Manufacturer').map((m) => lower(m.name)));
   for (const r of rows) for (const m of [r.manufacturer, r.oem_manufacturer]) {
     if (clean(m) && !mfrs.has(lower(m))) { store.create('Manufacturer', { name: clean(m) }); mfrs.add(lower(m)); }

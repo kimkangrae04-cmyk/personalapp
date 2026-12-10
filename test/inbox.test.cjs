@@ -44,4 +44,15 @@ fs.writeFileSync(path.join(inbox, 'pd-test-0003.json'), JSON.stringify({ request
 box.run();
 assert.equal(s.table('PurchaseItem').length, 4);
 assert.ok(fs.existsSync(path.join(inbox, 'done', 'pd-test-0003-2.json')));
+// 부품명: 등록된 이름이 있으면 그 이름으로, 비어 있으면 채움. 미정은 미래만
+const r4 = applyRequest(s, { request_id: 'pd-test-0004', items: [
+  { purchase_date: '2026-12-10', vendor_name: '원오토', part_no: '81.27120-6198', manufacturer: 'WABCO', product_name: '다른 이름', quantity: 1 },
+  { purchase_date: '2026-12-10', vendor_name: '원오토', part_no: '81.27120-6198', manufacturer: 'WABCO', quantity: 1 },
+  { purchase_date: '2026-12-10', vendor_name: '미정', part_no: 'Z9', quantity: 1 },
+  { purchase_date: '2026-12-12', vendor_name: '미정', part_no: 'Z9', quantity: 1 },
+] }, '2026-12-10');
+const got = r4.created.map((id) => s.get('PurchaseItem', id));
+assert.equal(got[0].product_name, 'ABS 센서(긴)'); assert.equal(got[1].product_name, 'ABS 센서(긴)');
+assert.equal(r4.names.length, 1); assert.equal(r4.errors.length, 1); assert.equal(got[2].vendor_name, '미정');
+assert.ok(!s.table('Vendor').some((v) => v.name === '미정'));
 console.log('inbox ok');
