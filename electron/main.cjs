@@ -10,6 +10,7 @@ const functions = require('./functions/index.cjs');
 const { createTemplates } = require('./templates.cjs');
 const { setupUpdater } = require('./updater.cjs');
 const { createWidgetHost } = require('./widget.cjs');
+const { createInbox } = require('./inbox.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'tmfile', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -265,6 +266,13 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(path.join(filesDir, name)).toString());
   });
   registerIpc();
+  // 매입 받기 함: PhotoDrop 같은 다른 프로그램이 놓고 간 매입 요청을 받아 넣는다(덮어쓰기·중복 없음)
+  createInbox({
+    store,
+    dir: path.join(app.getPath('userData'), 'inbox'),
+    onChanged: () => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('db:changed', { entity: 'PurchaseItem', method: 'create' }); },
+    log: (what, e) => console.error(what, e),
+  }).start();
   Menu.setApplicationMenu(null);
   widgetHost = createWidgetHost({
     preload: path.join(__dirname, 'preload.cjs'),
