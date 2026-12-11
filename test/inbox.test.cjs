@@ -55,4 +55,17 @@ const got = r4.created.map((id) => s.get('PurchaseItem', id));
 assert.equal(got[0].product_name, 'ABS 센서(긴)'); assert.equal(got[1].product_name, 'ABS 센서(긴)');
 assert.equal(r4.names.length, 1); assert.equal(r4.errors.length, 1); assert.equal(got[2].vendor_name, '미정');
 assert.ok(!s.table('Vendor').some((v) => v.name === '미정'));
+// 거래처만 더하기: 새 이름은 추가, 같은 이름(대소문자 무시)은 그대로, 다시 보내도 한 번만
+const before = s.table('Vendor').length;
+const r5 = applyRequest(s, { request_id: 'pd-test-0005', vendors: [{ name: '디디엠 대덕', memo: '사업자 101-01-84836' }, { name: '원오토' }] }, '2026-12-11');
+assert.equal(r5.ok, true); assert.equal(s.table('Vendor').length, before + 1);
+assert.deepEqual(r5.vendors.map((v) => v.existed), [false, true]);
+assert.equal(s.table('Vendor').find((v) => v.name === '디디엠 대덕').memo, '사업자 101-01-84836');
+applyRequest(s, { request_id: 'pd-test-0006', vendors: [{ name: '디디엠 대덕' }] }, '2026-12-11');
+assert.equal(s.table('Vendor').length, before + 1);
+assert.equal(applyRequest(s, { request_id: 'pd-test-0007', vendors: [{ name: '미정' }] }).ok, false);
+// 폴더로 받기에서도 거래처만 더하면 디스크에 저장
+fs.writeFileSync(path.join(inbox, 'pd-test-0008.json'), JSON.stringify({ request_id: 'pd-test-0008', vendors: [{ name: '새거래처2' }] }));
+box.run();
+assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'Vendor.json'), 'utf8')).some((v) => v.name === '새거래처2'));
 console.log('inbox ok');

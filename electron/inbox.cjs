@@ -7,7 +7,8 @@
 // 요청 파일 모양:
 //   { "v": 1, "request_id": "pd-…", "source": "PhotoDrop", "items": [
 //       { "purchase_date": "2026-12-10", "vendor_name": "원오토", "part_no": "81.27120-6198", "product_name": "ABS 센서(긴)",
-//         "manufacturer": "WABCO", "oem_part_nos": [], "quantity": 3, "unit_price": 140000, "memo": "" } ] }
+//         "manufacturer": "WABCO", "oem_part_nos": [], "quantity": 3, "unit_price": 140000, "memo": "" } ],
+//     "vendors": [ { "name": "디디엠 대덕", "memo": "사업자 101-01-84836" } ] }   ← 거래처만 더할 때 (items 없이도 됨)
 //
 // 지키는 것
 //  - 덮어쓰지 않는다: 기존 기록은 건드리지 않고 새 기록만 더한다(store.create).
@@ -37,7 +38,19 @@ function applyRequest(store, req, today = calendarToday()) {
   const id = clean(req.request_id);
   if (!/^[A-Za-z0-9_.-]{6,80}$/.test(id)) return { ...out, ok: false, errors: ['요청 번호가 올바르지 않습니다'] };
   const items = Array.isArray(req.items) ? req.items.slice(0, 50) : [];
-  if (!items.length) return { ...out, ok: false, errors: ['넣을 매입이 없습니다'] };
+  const newVendors = Array.isArray(req.vendors) ? req.vendors.slice(0, 20) : [];
+  if (!items.length && !newVendors.length) return { ...out, ok: false, errors: ['넣을 매입이 없습니다'] };
+  out.vendors = [];
+  // 거래처만 더하기: 거래처 화면과 같게 같은 이름(대소문자 무시)이 있으면 더하지 않는다
+  for (const v of newVendors) {
+    const name = clean(v && v.name).slice(0, 80);
+    if (!name || name === '미정') { out.errors.push({ vendor: name, reason: '거래처 이름을 확인하세요' }); continue; }
+    const same = store.table('Vendor').find((row) => clean(row.name).toLocaleLowerCase() === name.toLocaleLowerCase());
+    if (same) { out.vendors.push({ name: same.name, id: same.id, existed: true }); continue; }
+    const row = store.create('Vendor', { name, memo: clean(v.memo).slice(0, 200) });
+    out.vendors.push({ name, id: row.id, existed: false });
+  }
+  if (out.errors.length) out.ok = false;
 
   const existingRefs = new Set(store.table('PurchaseItem').map((r) => r.inbox_ref).filter(Boolean));
   // 등록된 부품 이름: 같은 부품(품번+제조사)의 가장 최근 매입 기록 → 직접 만든 부품
@@ -133,7 +146,7 @@ function createInbox({ store, dir, onChanged, log = () => {} }) {
         const id = clean(req.request_id) || f.replace(/\.json$/, '');
         let result;
         try { result = applyRequest(store, req); } catch (e) { result = { request_id: id, ok: false, created: [], skipped: [], errors: [String(e && e.message || e)] }; }
-        if (result.created.length) { changed = true; store.flush(); }   // 결과를 알리기 전에 디스크에 먼저 저장
+        if (result.created.length || (result.vendors || []).some((v) => !v.existed)) { changed = true; store.flush(); }   // 결과를 알리기 전에 디스크에 먼저 저장
         try { writeResult(/^[A-Za-z0-9_.-]{1,80}$/.test(id) ? id : 'request', result); } catch (e) { log('inbox result', e); }
         try { fs.unlinkSync(full); } catch (e) { log('inbox remove', e); }
       }
