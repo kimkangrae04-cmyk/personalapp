@@ -270,7 +270,13 @@ app.whenReady().then(() => {
   createInbox({
     store,
     dir: path.join(app.getPath('userData'), 'inbox'),
-    onChanged: () => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('db:changed', { entity: 'PurchaseItem', method: 'create' }); },
+    onChanged: () => {
+      for (const w of BrowserWindow.getAllWindows()) {
+        if (w.isDestroyed()) continue;
+        w.webContents.send('db:changed', { entity: 'PurchaseItem', method: 'create' });
+        w.webContents.send('db:changed', { entity: 'Vendor', method: 'create' });
+      }
+    },
     log: (what, e) => console.error(what, e),
   }).start();
   Menu.setApplicationMenu(null);
