@@ -17,6 +17,7 @@ import { readColorInk, readShowUnitPrice } from '@/lib/print-ink';
 import { addNote, confirmPlanned, deleteNote, emptyNote, listNotes, listPlanned, listPurchaseDays, noteAmount, noteHasContent, noteProblems, reflectNotes, updateNote } from '@/lib/quick-notes';
 import { cn } from '@/lib/utils';
 import { UpdateButton } from '@/components/AppUpdate';
+import StockTab from '@/components/widget/StockTab';
 
 const field = 'h-9 w-full min-w-0 rounded-lg border border-[#DDE1E7] bg-white px-2.5 text-[13px] outline-none transition placeholder:text-[#A6AEB9] focus:border-[#13406E] focus:ring-2 focus:ring-[#13406E]/10';
 const drag = { WebkitAppRegion: 'drag' };
@@ -47,7 +48,7 @@ export default function QuickWidget() {
 
   const togglePin = async () => setPinned(Boolean(await local?.widget?.pin(!pinned)));
 
-  const TABS = [['notes', '노트'], ['planned', '예정 확인'], ['ledger', '양식 뽑기']];
+  const TABS = [['notes', '노트'], ['stock', '상비 재고'], ['planned', '예정 확인'], ['ledger', '양식 뽑기']];
   return <div className="flex h-screen flex-col overflow-hidden bg-[#F5F6F8] text-[#16202A]">
     <header style={drag} className="flex h-11 shrink-0 select-none items-center gap-2 border-b border-[#E6E8EC] bg-white pl-3 pr-1.5">
       <span className="flex h-6 w-6 items-center justify-center rounded-[7px] bg-[#13406E] text-white"><FileSpreadsheet className="h-3.5 w-3.5" /></span>
@@ -64,8 +65,9 @@ export default function QuickWidget() {
       {TABS.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
         className={cn('flex-1 rounded-lg py-1.5 text-[12.5px] font-medium transition', tab === key ? 'bg-[#EEF3F9] text-[#13406E]' : 'text-[#69737F] hover:bg-[#F3F4F6]')}>{label}</button>)}
     </nav>
-    <div className="min-h-0 flex-1">
+    <div className="relative min-h-0 flex-1">
       {tab === 'notes' && <NotesTab tick={tick} />}
+      {tab === 'stock' && <StockTab tick={tick} onNoted={() => setTab('notes')} />}
       {tab === 'planned' && <PlannedTab tick={tick} />}
       {tab === 'ledger' && <LedgerTab tick={tick} />}
     </div>

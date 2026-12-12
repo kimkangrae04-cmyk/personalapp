@@ -1,0 +1,15 @@
+{
+  "description": "상비 재고: 부품군(부품 종류)마다 늘 갖춰 둘 대표 품번. 상비 수량은 대표 부품의 PartStockNeed 를 쓴다",
+  "name": "StockGroup",
+  "properties": {
+    "type_name": { "description": "부품군 이름 (부품 종류 PartFacet type 과 같은 이름)", "type": "string" },
+    "rep_part_key": { "description": "대표 부품 식별 키 (partKey)", "type": "string" },
+    "rep_part_no": { "description": "대표 품번(보기용 사본)", "type": "string" },
+    "rep_manufacturer": { "description": "대표 제조사(보기용 사본)", "type": "string" },
+    "rep_product_name": { "description": "대표 제품명(보기용 사본)", "type": "string" },
+    "sort_order": { "description": "순서", "type": "number" },
+    "updated_at": { "type": "string" }
+  },
+  "required": ["type_name"],
+  "type": "object"
+}
