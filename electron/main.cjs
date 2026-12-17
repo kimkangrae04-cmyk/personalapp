@@ -486,7 +486,13 @@ app.whenReady().then(() => {
     createInbox({
       store,
       dir: path.join(app.getPath('userData'), 'inbox'),
-      onChanged: () => { notifyWindows({ entity: 'PurchaseItem', method: 'create' }); shareHost?.broadcast({ type: 'db', entity: 'PurchaseItem', method: 'create', from: 'host' }); },
+      // 매입·거래처·부품 닉네임이 바뀔 수 있다: 이 PC 화면과 (사업장 공유 중이면) 다른 PC에 모두 알린다
+      onChanged: () => {
+        for (const [entity, method] of [['PurchaseItem', 'create'], ['Vendor', 'create'], ['PartNickname', 'update']]) {
+          notifyWindows({ entity, method });
+          shareHost?.broadcast({ type: 'db', entity, method, from: 'host' });
+        }
+      },
       log: (what, e) => console.error(what, e),
     }).start();
   }

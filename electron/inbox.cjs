@@ -7,7 +7,12 @@
 // 요청 파일 모양:
 //   { "v": 1, "request_id": "pd-…", "source": "PhotoDrop", "items": [
 //       { "purchase_date": "2026-12-10", "vendor_name": "원오토", "part_no": "81.27120-6198", "product_name": "ABS 센서(긴)",
-//         "manufacturer": "WABCO", "oem_part_nos": [], "quantity": 3, "unit_price": 140000, "memo": "" } ] }
+//         "manufacturer": "WABCO", "oem_part_nos": [], "quantity": 3, "unit_price": 140000, "memo": "" } ],
+//     "vendors": [ { "name": "디디엠 대덕", "memo": "사업자 101-01-84836" } ],   ← 거래처만 더할 때 (items 없이도 됨)
+//     "nicknames": [ { "part_key": "[\"part\",\"81.27421-0264\",\"hella\"]" (또는 part_no·manufacturer·product_name),
+//                      "add": ["일자 센서"], "remove": ["옛 이름"] } ] }   ← 부품 닉네임 더하기·빼기 (items 없이도 됨)
+//   닉네임은 거래 관리자 화면과 같은 곳(PartNickname, 부품 키마다 한 줄)에 저장한다. 목록을 통째로 바꾸지 않고
+//   더할 것·뺄 것만 받으므로, 그사이 거래 관리자에서 고친 닉네임이 지워지지 않는다.
 //
 // 지키는 것
 //  - 덮어쓰지 않는다: 기존 기록은 건드리지 않고 새 기록만 더한다(store.create).
@@ -37,7 +42,51 @@ function applyRequest(store, req, today = calendarToday()) {
   const id = clean(req.request_id);
   if (!/^[A-Za-z0-9_.-]{6,80}$/.test(id)) return { ...out, ok: false, errors: ['요청 번호가 올바르지 않습니다'] };
   const items = Array.isArray(req.items) ? req.items.slice(0, 50) : [];
-  if (!items.length) return { ...out, ok: false, errors: ['넣을 매입이 없습니다'] };
+  const newVendors = Array.isArray(req.vendors) ? req.vendors.slice(0, 20) : [];
+  const nickChanges = Array.isArray(req.nicknames) ? req.nicknames.slice(0, 50) : [];
+  if (!items.length && !newVendors.length && !nickChanges.length) return { ...out, ok: false, errors: ['넣을 매입이 없습니다'] };
+  out.nicknames = [];
+  // 부품 닉네임: 화면(part-nicknames.js)의 cleanNicknames와 같은 규칙 (공백 정리, 60자, 대소문자 무시 중복 제거, 20개까지)
+  const cleanNicks = (values) => {
+    const seen = new Set(), list = [];
+    for (const raw of values || []) {
+      const v = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      const k = v.toLocaleLowerCase();
+      if (!v || seen.has(k)) continue;
+      seen.add(k); list.push(v);
+    }
+    return list.slice(0, 20);
+  };
+  for (const n of nickChanges) {
+    // part_key(거래 관리자 부품 키 그대로)가 있으면 그것을, 없으면 품번·제조사(품번이 없으면 제품명)로 만든다
+    let key = null;
+    try { const k = JSON.parse(String(n && n.part_key || '')); if (Array.isArray(k) && k.length === 3 && (k[0] === 'part' || k[0] === 'name') && k.every((x) => typeof x === 'string') && k[1]) key = JSON.stringify(k); } catch { /* 아래에서 만든다 */ }
+    if (!key && n && (clean(n.part_no) || clean(n.product_name))) key = partKey(n);
+    if (!key) { out.errors.push({ nickname: true, reason: '닉네임을 붙일 부품(품번 또는 제품명)을 확인하세요' }); continue; }
+    const add = cleanNicks(Array.isArray(n.add) ? n.add : []);
+    const remove = new Set(cleanNicks(Array.isArray(n.remove) ? n.remove : []).map((v) => v.toLocaleLowerCase()));
+    const row = store.table('PartNickname').find((r) => r.part_key === key);
+    const now = cleanNicks(row ? row.nicknames : []);
+    const next = cleanNicks([...now.filter((v) => !remove.has(v.toLocaleLowerCase())), ...add]);
+    const same = JSON.stringify(next) === JSON.stringify(now);
+    if (!same) {
+      if (!next.length) { if (row) store.delete('PartNickname', row.id); }
+      else if (row) store.update('PartNickname', row.id, { nicknames: next, updated_at: new Date().toISOString() });
+      else store.create('PartNickname', { part_key: key, nicknames: next, updated_at: new Date().toISOString() });
+    }
+    out.nicknames.push({ part_key: key, nicknames: next, changed: !same });
+  }
+  out.vendors = [];
+  // 거래처만 더하기: 거래처 화면과 같게 같은 이름(대소문자 무시)이 있으면 더하지 않는다
+  for (const v of newVendors) {
+    const name = clean(v && v.name).slice(0, 80);
+    if (!name || name === '미정') { out.errors.push({ vendor: name, reason: '거래처 이름을 확인하세요' }); continue; }
+    const same = store.table('Vendor').find((row) => clean(row.name).toLocaleLowerCase() === name.toLocaleLowerCase());
+    if (same) { out.vendors.push({ name: same.name, id: same.id, existed: true }); continue; }
+    const row = store.create('Vendor', { name, memo: clean(v.memo).slice(0, 200) });
+    out.vendors.push({ name, id: row.id, existed: false });
+  }
+  if (out.errors.length) out.ok = false;
 
   const existingRefs = new Set(store.table('PurchaseItem').map((r) => r.inbox_ref).filter(Boolean));
   // 등록된 부품 이름: 같은 부품(품번+제조사)의 가장 최근 매입 기록 → 직접 만든 부품
@@ -133,7 +182,7 @@ function createInbox({ store, dir, onChanged, log = () => {} }) {
         const id = clean(req.request_id) || f.replace(/\.json$/, '');
         let result;
         try { result = applyRequest(store, req); } catch (e) { result = { request_id: id, ok: false, created: [], skipped: [], errors: [String(e && e.message || e)] }; }
-        if (result.created.length) { changed = true; store.flush(); }   // 결과를 알리기 전에 디스크에 먼저 저장
+        if (result.created.length || (result.vendors || []).some((v) => !v.existed) || (result.nicknames || []).some((n) => n.changed)) { changed = true; store.flush(); }   // 결과를 알리기 전에 디스크에 먼저 저장
         try { writeResult(/^[A-Za-z0-9_.-]{1,80}$/.test(id) ? id : 'request', result); } catch (e) { log('inbox result', e); }
         try { fs.unlinkSync(full); } catch (e) { log('inbox remove', e); }
       }
