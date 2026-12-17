@@ -14,6 +14,7 @@ import { formatDayKo, friendlyError, won } from '@/lib/format';
 import { confirmDialog } from '@/lib/confirm-dialog';
 import { queryClientInstance } from '@/lib/query-client';
 import { readColorInk, readShowUnitPrice } from '@/lib/print-ink';
+import ShareBanner from '@/components/ShareBanner';
 import { addNote, confirmPlanned, deleteNote, emptyNote, listNotes, listPlanned, listPurchaseDays, noteAmount, noteHasContent, noteProblems, reflectNotes, updateNote } from '@/lib/quick-notes';
 import { cn } from '@/lib/utils';
 import { UpdateButton } from '@/components/AppUpdate';
@@ -50,6 +51,7 @@ export default function QuickWidget() {
 
   const TABS = [['notes', '노트'], ['stock', '상비 재고'], ['planned', '예정 확인'], ['ledger', '양식 뽑기']];
   return <div className="flex h-screen flex-col overflow-hidden bg-[#F5F6F8] text-[#16202A]">
+    <ShareBanner compact />
     <header style={drag} className="flex h-11 shrink-0 select-none items-center gap-2 border-b border-[#E6E8EC] bg-white pl-3 pr-1.5">
       <span className="flex h-6 w-6 items-center justify-center rounded-[7px] bg-[#13406E] text-white"><FileSpreadsheet className="h-3.5 w-3.5" /></span>
       <span className="text-[13.5px] font-semibold tracking-[-0.01em]">빠른 매입</span>

@@ -10,6 +10,7 @@ import { RefreshButton } from '@/components/AppRefresh';
 import NameConflictHost from '@/components/NameConflictHost';
 import { useCart } from '@/lib/cart';
 import { UpdateBanner, UpdateButton } from '@/components/AppUpdate';
+import ShareBanner from '@/components/ShareBanner';
 import { openWidget, useWidgetState } from '@/components/WidgetSettings';
 
 // 메뉴는 성격별로 묶어 둘째 줄에 둔다(묶음 사이에 가는 구분선)
@@ -29,7 +30,7 @@ export default function AppLayout() {
   // 빠른 매입 위젯에서 기록이 바뀌면 알려 준다(입력 중인 화면을 갑자기 다시 불러오지 않도록 새로고침은 사용자가 누른다)
   const [outside, setOutside] = useState(false);
   useEffect(() => {
-    const offDb = local?.onDbChanged?.((info) => { queryClientInstance.invalidateQueries(); if (info?.entity !== 'QuickNote') setOutside(true); });
+    const offDb = local?.onDbChanged?.((info) => { queryClientInstance.invalidateQueries(); if (info?.entity !== 'QuickNote') setOutside(info?.remote ? 'remote' : 'widget'); });
     // 위젯의 '거래 관리자에서 보기': 그 화면으로 옮긴다(이미 그 화면이면 다시 불러와 새 기록을 보인다)
     const offNav = local?.onNavigate?.((route) => { if (!route) return; setOutside(false); if (window.location.hash === '#' + route) reloadApp(); else navigate(route); });
     return () => { offDb?.(); offNav?.(); };
@@ -88,8 +89,9 @@ export default function AppLayout() {
           ))}
         </nav>
       </header>
+      <ShareBanner />
       <UpdateBanner />
-      {outside && <div role="status" className="border-b border-[#DCE4EE] bg-[#EEF3F9]"><div className="mx-auto flex max-w-5xl items-center gap-3 px-5 py-2 text-[13px] text-[#13406E]"><span>빠른 매입에서 기록이 바뀌었습니다.</span><button type="button" onClick={reloadApp} className="rounded-lg bg-[#13406E] px-3 py-1 text-[12.5px] font-medium text-white">새로고침</button><button type="button" onClick={() => setOutside(false)} className="ml-auto text-[12px] text-[#6B7684]">닫기</button></div></div>}
+      {outside && <div role="status" className="border-b border-[#DCE4EE] bg-[#EEF3F9]"><div className="mx-auto flex max-w-5xl items-center gap-3 px-5 py-2 text-[13px] text-[#13406E]"><span>{outside === 'remote' ? '다른 PC에서 기록이 바뀌었습니다.' : '빠른 매입에서 기록이 바뀌었습니다.'}</span><button type="button" onClick={reloadApp} className="rounded-lg bg-[#13406E] px-3 py-1 text-[12.5px] font-medium text-white">새로고침</button><button type="button" onClick={() => setOutside(false)} className="ml-auto text-[12px] text-[#6B7684]">닫기</button></div></div>}
       <main className="mx-auto max-w-5xl px-5 py-7 pb-20">
         <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-[#6B7684]"><Link to="/settings" className="rounded-full border bg-white px-3 py-1">{vat.label}</Link><span>단가는 부가세 별도 · 금액과 합계는 표시된 VAT 설정 적용</span></div>
         <Outlet />
