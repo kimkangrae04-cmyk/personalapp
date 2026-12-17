@@ -19,7 +19,8 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
-    "fflate": "^0.8.2"
+    "fflate": "^0.8.2",
+    "selfsigned": "^5.5.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.19.0",

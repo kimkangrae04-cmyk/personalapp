@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, Laptop, Loader2, Network, RefreshCw, Server, Unplug, X } from 'lucide-react';
+import { Check, Copy, Laptop, Loader2, Network, RefreshCw, Server, ShieldAlert, ShieldCheck, Unplug, X } from 'lucide-react';
 import { local } from '@/api/base44Client';
 import { confirmDialog } from '@/lib/confirm-dialog';
 
@@ -22,6 +22,11 @@ export function useShareState() {
   return [state, setState];
 }
 
+const left = (at) => {
+  const m = Math.max(0, Math.ceil((at - Date.now()) / 60000));
+  return m ? `${m}분 뒤 만료` : '곧 만료';
+};
+
 const when = (iso) => {
   if (!iso) return '-';
   const d = new Date(iso);
@@ -41,15 +46,18 @@ export function ShareConnectForm({ onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
+  const [pairing, setPairing] = useState(null);
+  useEffect(() => local?.share?.onPairing?.((info) => setPairing(info)), []);
   const submit = async (e) => {
     e.preventDefault();
-    setBusy(true); setError(''); setStatus('');
+    if (busy) return;
+    setBusy(true); setError(''); setStatus(''); setPairing(null);
     try {
       const r = await local.share.connect(manual ? { address, code: code.replace(/\D/g, '') } : { invite });
       setStatus(`본점(${r.hostName})에 연결했습니다. 프로그램을 다시 켭니다…`);
       onDone?.();
     } catch (err) { setError(errText(err)); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setPairing(null); }
   };
   const ready = manual ? code.length === 6 && address.trim() : invite.replace(/[^0-9a-z]/gi, '').length >= 15;
   return <form onSubmit={submit} className="space-y-3">
@@ -63,7 +71,13 @@ export function ShareConnectForm({ onDone }) {
         <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} required minLength={6} placeholder="6자리" inputMode="numeric" autoComplete="off" className="mt-1.5 h-11 w-full rounded-lg border px-3 font-mono text-[18px] tracking-[0.3em]" />
       </label>
     </div>}
-    <p className="text-[12.5px] leading-5 text-[#6B7684]">본점 PC의 <b>설정 → 사업장 공유</b>에 초대키가 나와 있습니다. 연결하면 이 PC는 본점의 데이터를 보고 저장하며, 이 PC에 있던 원래 데이터는 백업만 해 두고 그대로 둡니다.</p>
+    <p className="text-[12.5px] leading-5 text-[#6B7684]">본점 PC의 <b>설정 → 사업장 공유</b>에 초대키가 나와 있습니다. 넣으면 본점 화면에 허용 창이 뜹니다. 연결하면 이 PC는 본점의 데이터를 보고 저장하며, 이 PC에 있던 원래 데이터는 백업만 해 두고 그대로 둡니다.</p>
+    {busy && pairing && <div role="status" className="rounded-xl border border-[#CFE0F1] bg-[#F3F8FD] p-4">
+      <p className="flex items-center gap-2 text-sm font-semibold text-[#13406E]"><Loader2 className="h-4 w-4 animate-spin" />본점 PC({pairing.hostName})에서 <b>허용</b>을 눌러 주세요</p>
+      <p className="mt-2 text-[12.5px] text-[#5C6672]">확인 번호</p>
+      <p className="font-mono text-[26px] font-bold tracking-[0.12em] text-[#16202A]">{pairing.digits}</p>
+      <p className="mt-1 text-[12.5px] text-[#5C6672]">본점 화면에 뜬 확인 번호와 같은지 확인하세요. 다르면 본점에서 거부를 누르세요. 2분 안에 허용하지 않으면 취소됩니다.</p>
+    </div>}
     {error && <p role="alert" className="text-[13px] text-[#B23B2E]">{error}</p>}
     {status && <p role="status" className="text-[13px] text-[#1F6B40]">{status}</p>}
     <div className="flex flex-wrap items-center gap-3">
@@ -104,16 +118,22 @@ export default function ShareSettings() {
       <div className="rounded-xl border border-[#CFE0F1] bg-[#F3F8FD] p-4">
         <p className="flex items-center gap-2 text-sm font-semibold text-[#13406E]"><Server className="h-4 w-4" />{h.running ? '이 PC가 본점입니다' : '본점을 열지 못했습니다'}</p>
         {h.error && <p className="mt-1 text-[13px] text-[#B23B2E]">{h.error}</p>}
-        {h.running && (h.invites?.length ? <div className="mt-3 space-y-2">
+        {h.alert && <p role="alert" className="mt-3 flex items-start gap-2 rounded-lg bg-[#FFF4E5] px-3 py-2 text-[12.5px] text-[#8A4B00]"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />{h.alert}</p>}
+        {h.running && !h.alive && <div className="mt-3 flex flex-wrap items-center gap-3">
+          <p className="text-[13px] text-[#5C6672]">{h.lockedUntil ? `틀린 연결 시도가 많아 ${new Date(h.lockedUntil).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}까지 새 연결을 막았습니다.` : '초대키가 만료되었거나 이미 쓰였습니다.'}</p>
+          {!h.lockedUntil && <button type="button" onClick={run('code', () => local.share.newCode())} disabled={!!busy} className={`${btn} bg-[#13406E] text-white`}><RefreshCw className="h-4 w-4" />새 초대키 만들기</button>}
+        </div>}
+        {h.running && h.alive && (h.invites?.length ? <div className="mt-3 space-y-2">
           <p className="text-[12px] text-[#5C6672]">초대키</p>
           {h.invites.map((v) => <div key={v.address} className="flex flex-wrap items-center gap-2">
             <span className="select-all rounded-lg bg-white px-3 py-1.5 font-mono text-[22px] font-bold tracking-[0.08em] text-[#16202A]">{v.invite}</span>
             <CopyButton text={v.invite} />
             <button type="button" onClick={run('code', () => local.share.newCode())} disabled={!!busy} title="새 초대키 만들기 (예전 키로는 새로 연결할 수 없게 됩니다)" aria-label="초대키 새로 만들기" className="rounded-lg p-1.5 text-[#5C6672] hover:bg-white"><RefreshCw className="h-4 w-4" /></button>
           </div>)}
-          <p className="text-[12px] text-[#8A93A0]">직접 넣을 때: 주소 {h.invites.map((v) => v.address).join(', ')} · 연결 코드 {h.code}</p>
+          <p className="text-[12px] text-[#8A93A0]">{left(h.expiresAt)} · 한 번 연결에 쓰이면 바로 새 키로 바뀝니다 · 직접 넣을 때: 주소 {h.invites.map((v) => v.address).join(', ')}, 연결 코드 {h.code}</p>
         </div> : <p className="mt-2 text-[13px] text-[#8A5B12]">가게 네트워크에 연결되어 있지 않아 초대키를 만들 수 없습니다.</p>)}
-        <p className="mt-3 text-[12.5px] leading-5 text-[#5C6672]">다른 PC의 설정 → 사업장 공유 → <b>본점에 연결</b>에 초대키를 붙여 넣으면 됩니다. 이미 연결된 PC는 본점 PC 주소가 바뀌어도 가게 네트워크에서 스스로 다시 찾습니다. 처음 열 때 윈도우가 방화벽 허용을 물으면 <b>개인 네트워크 허용</b>을 눌러 주세요. 본점 PC가 켜져 있어야 다른 PC가 쓸 수 있습니다.</p>
+        <p className="mt-3 flex items-start gap-1.5 text-[12.5px] leading-5 text-[#5C6672]"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#1F6B40]" /><span>주고받는 내용은 모두 암호화됩니다. 초대키가 맞아도 이 PC에서 <b>허용</b>을 눌러야 연결되고, 그때 두 PC에 같은 확인 번호{h.digits ? ` (${h.digits})` : ''}가 나옵니다.</span></p>
+        <p className="mt-2 text-[12.5px] leading-5 text-[#5C6672]">다른 PC의 설정 → 사업장 공유 → <b>본점에 연결</b>에 초대키를 붙여 넣으면 됩니다. 이미 연결된 PC는 본점 PC 주소가 바뀌어도 가게 네트워크에서 스스로 다시 찾습니다. 처음 열 때 윈도우가 방화벽 허용을 물으면 <b>개인 네트워크 허용</b>을 눌러 주세요. 본점 PC가 켜져 있어야 다른 PC가 쓸 수 있습니다.</p>
       </div>
       <div>
         <p className="mb-2 text-sm font-medium">연결된 PC {h.clients.length ? `${h.clients.length}대` : ''}</p>

@@ -1,5 +1,5 @@
 // 거래 관리자 — 윈도우 프로그램(Electron) 본체
-const { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, Menu, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -31,7 +31,8 @@ let quitting = false;
 let shareConfig = null;
 let shareHost = null;   // 본점일 때
 let shareClient = null; // 지점일 때
-const isClient = () => shareConfig?.get().mode === 'client' && Boolean(shareConfig.get().client?.token);
+// 지점으로 정해져 있으면(연결이 끊겼거나 다시 연결해야 해도) 이 PC의 데이터 대신 본점을 쓴다. 엉뚱한 데이터에 저장하지 않게
+const isClient = () => shareConfig?.get().mode === 'client' && Boolean(shareConfig.get().client);
 // 이 세션에서 저장한 엑셀 파일만 열어 준다(아무 경로나 열지 않게)
 const savedPaths = new Set();
 
@@ -97,9 +98,11 @@ function shareState() {
     computerName: require('os').hostname(),
     host: cfg.mode === 'host' ? {
       running: Boolean(shareHost?.running()),
-      code: cfg.host.code,
+      ...(shareHost ? shareHost.invite() : { code: '', alive: false }),
+      digits: shareHost?.digits() || '',
+      alert: shareAlert,
       addresses: share.lanAddresses(),
-      invites: share.lanAddresses().map((a) => ({ address: a.address, invite: share.makeInvite(a.address, cfg.host.code) })),
+      invites: shareHost?.invite().alive ? share.lanAddresses().map((a) => ({ address: a.address, invite: share.makeInvite(a.address, cfg.host.code) })) : [],
       clients: cfg.host.clients.map((c) => ({ id: c.id, name: c.name, address: c.address, lastSeen: c.lastSeen, online: online.has(c.id) })),
       error: shareHostError,
     } : null,
@@ -107,14 +110,52 @@ function shareState() {
   };
 }
 let shareHostError = '';
+let shareAlert = '';
+// 본점 보안 인증서: 처음 한 번 만들어 두고 계속 쓴다(열쇠는 윈도우 보안 저장소로 암호화)
+async function shareTls() {
+  const file = path.join(app.getPath('userData'), 'share-tls.json');
+  try {
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (saved.cert && saved.sealedKey) return { cert: saved.cert, key: shareSecret.open(saved.sealedKey) };
+  } catch { /* 처음 */ }
+  const tls = await share.makeTls();
+  fs.writeFileSync(file, JSON.stringify({ cert: tls.cert, sealedKey: shareSecret.seal(tls.key) }), { mode: 0o600 });
+  return tls;
+}
+// 지점의 열쇠·본점의 인증서 열쇠를 디스크에 둘 때 암호화(윈도우 사용자 계정으로 잠김)
+const shareSecret = {
+  seal: (text) => (safeStorage.isEncryptionAvailable() ? 'v1:' + safeStorage.encryptString(text).toString('base64') : 'plain:' + text),
+  open: (s) => (String(s).startsWith('v1:') ? safeStorage.decryptString(Buffer.from(String(s).slice(3), 'base64')) : String(s).replace(/^plain:/, '')),
+};
+// 새 PC의 연결 요청: 본점 화면에서 허용해야 연결된다(기본은 거부)
+async function askShareApproval({ name, address, digits }) {
+  showMain('/settings');
+  const parent = win && !win.isDestroyed() ? win : undefined;
+  if (parent) { parent.show(); parent.focus(); parent.flashFrame?.(true); }
+  const r = await dialog.showMessageBox(parent, {
+    type: 'question',
+    title: '사업장 공유 · 새 PC 연결 요청',
+    message: `'${name}' PC가 이 본점에 연결하려고 합니다.`,
+    detail: `주소: ${address}\n확인 번호: ${digits}\n\n연결하려는 PC 화면에도 같은 확인 번호가 나와야 합니다. 번호가 다르거나 모르는 PC라면 거부를 누르세요.\n허용하면 그 PC가 이 PC의 모든 매입·거래처·단가 기록을 보고 고칠 수 있습니다.`,
+    buttons: ['거부', '허용'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  parent?.flashFrame?.(false);
+  return r.response === 1;
+}
 async function startShareHost() {
   shareHost = share.createHost({
     config: shareConfig,
+    askApproval: askShareApproval,
+    onAlert: (text) => { shareAlert = text; sendShareStatus(); },
     handlers: {
+      tls: shareTls,
       version: () => app.getVersion(),
       name: () => require('os').hostname(),
       db: (method, entity, args) => {
-        if (!DB_METHODS.includes(method)) throw new Error('지원하지 않는 기능: ' + method);
+        if (!DB_METHODS.includes(method) || !share.ENTITY_RE.test(String(entity || ''))) throw new Error('지원하지 않는 기능: ' + method);
         return store[method](entity, ...(Array.isArray(args) ? args : []));
       },
       names: () => store.names(),
@@ -156,14 +197,23 @@ function registerShareIpc() {
     sendShareStatus();
     return shareState();
   });
-  ipcMain.handle('share:newCode', () => { shareHost?.newCode(); sendShareStatus(); return shareState(); });
+  ipcMain.handle('share:newCode', () => { shareAlert = ''; shareHost?.newCode(); sendShareStatus(); return shareState(); });
   ipcMain.handle('share:removeClient', (_e, id) => { shareHost?.removeClient(id); return shareState(); });
   ipcMain.handle('share:test', (_e, address) => share.hello(address));
-  ipcMain.handle('share:connect', async (_e, { invite, address, code }) => {
+  let pairing = false;
+  ipcMain.handle('share:connect', async (e, { invite, address, code }) => {
     if (shareConfig.get().mode === 'host') throw new Error('이 PC는 본점입니다. 본점 공유를 끄고 연결해 주세요.');
+    if (pairing) throw new Error('이미 연결을 시도하는 중입니다.');
     // 초대키 하나(주소 + 코드), 또는 주소와 코드를 따로
     if (invite) ({ address, code } = share.parseInvite(invite));
-    const r = await share.pair(address, code, require('os').hostname());
+    pairing = true;
+    let r;
+    try {
+      r = await share.pair(address, code, require('os').hostname(), {
+        // 본점에서 허용을 누르는 동안 이 PC 화면에 확인 번호를 보여 준다
+        onDigits: (info) => { try { e.sender.send('share:pairing', info); } catch { /* 창 닫힘 */ } },
+      });
+    } finally { pairing = false; }
     // 이 PC의 원래 데이터는 그대로 두고, 혹시 몰라 한 부 백업해 둔다
     try {
       if (store.names().some((n) => store.table(n).length)) {
@@ -180,7 +230,7 @@ function registerShareIpc() {
 function registerIpc() {
   // 저장소: 예전 Base44 entities API 와 같은 모양
   ipcMain.handle('db', async (_e, method, entity, ...args) => {
-    if (!DB_METHODS.includes(method)) throw new Error('지원하지 않는 기능: ' + method);
+    if (!DB_METHODS.includes(method) || !share.ENTITY_RE.test(String(entity || ''))) throw new Error('지원하지 않는 기능: ' + method);
     const result = isClient() ? await shareClient.call('/api/db', { method, entity, args }) : store[method](entity, ...args);
     if (WRITES.has(method)) {
       // 다른 창(본 창 ↔ 빠른 매입 위젯)에 바뀐 표를 알린다
@@ -385,7 +435,7 @@ app.on('second-instance', (_e, argv) => { if (argv.includes('--widget')) widgetH
 app.whenReady().then(() => {
   paths();
   store = new Store(dataDir);
-  shareConfig = share.createConfig(path.join(app.getPath('userData'), 'share.json'));
+  shareConfig = share.createConfig(path.join(app.getPath('userData'), 'share.json'), shareSecret);
   protocol.handle('tmfile', (req) => {
     const name = decodeURIComponent(new URL(req.url).pathname.replace(/^\/+/, ''));
     if (!/^[A-Za-z0-9._-]+$/.test(name)) return new Response('bad', { status: 400 });

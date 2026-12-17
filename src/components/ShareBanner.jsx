@@ -7,6 +7,12 @@ export default function ShareBanner({ compact = false }) {
   const c = state?.mode === 'client' ? state.client : null;
   if (!c) return null;
   const pad = compact ? 'px-3 py-2 text-[12px]' : 'px-5 py-2.5 text-[13px]';
+  if (c.unpaired) {
+    return <div role="alert" className="border-b border-[#F2C9C4] bg-[#FDF3F2] text-[#9B2C22]">
+      <div className={`mx-auto flex max-w-5xl items-center gap-2 ${pad}`}><WifiOff className="h-4 w-4 shrink-0" />
+        <span><b>본점과 다시 연결해야 합니다.</b> {c.error || ''} 설정 → 사업장 공유에서 새 초대키로 연결해 주세요.</span></div>
+    </div>;
+  }
   if (!c.connected) {
     return <div role="alert" className="border-b border-[#F2C9C4] bg-[#FDF3F2] text-[#9B2C22]">
       <div className={`mx-auto flex max-w-5xl items-center gap-2 ${pad}`}><WifiOff className="h-4 w-4 shrink-0" />

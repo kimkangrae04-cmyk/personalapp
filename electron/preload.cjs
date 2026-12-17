@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('tmLocal', {
     test: (address) => ipcRenderer.invoke('share:test', address),
     connect: (opts) => ipcRenderer.invoke('share:connect', opts),
     onStatus: (cb) => { const h = (_e, s) => cb(s); ipcRenderer.on('share:status', h); return () => ipcRenderer.removeListener('share:status', h); },
+    onPairing: (cb) => { const h = (_e, info) => cb(info); ipcRenderer.on('share:pairing', h); return () => ipcRenderer.removeListener('share:pairing', h); },
   },
   onImportProgress: (cb) => { const h = (_e, text) => cb(text); ipcRenderer.on('import:progress', h); return () => ipcRenderer.removeListener('import:progress', h); },
 });
