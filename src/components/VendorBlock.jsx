@@ -107,6 +107,8 @@ export default function VendorBlock({ block, index = 0, vendors = [], onChange, 
             />
             <input
               value={item.unit_price}
+              data-private=""
+              aria-label="단가"
               onChange={(e) => updateItem(item.key, { unit_price: e.target.value.replace(/[^\d.]/g, '') })}
               inputMode="decimal"
               placeholder="0"
