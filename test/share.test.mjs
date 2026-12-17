@@ -27,7 +27,14 @@ try {
   assert.equal(share.isPrivate('192.168.0.5'), true);
   assert.equal(share.isPrivate('8.8.8.8'), false);
   await assert.rejects(share.pair('127.0.0.1', '000000x', 'pc'), /코드/);
-  const r = await share.pair('127.0.0.1', hostCfg.get().host.code, '지점 PC');
+  // 초대키: 주소 + 코드를 한 줄로
+  const key = share.makeInvite('127.0.0.1', hostCfg.get().host.code);
+  assert.match(key, /^TM-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{5}$/);
+  const parsed = share.parseInvite(key.toLowerCase().replace(/-/g, ' '));
+  // 한 글자 틀리면 알아챈다
+  assert.throws(() => share.parseInvite(key.slice(0, 4) + (key[4] === 'A' ? 'B' : 'A') + key.slice(5)), /초대키/);
+  const r = await share.pair(parsed.address, parsed.code, '지점 PC');
+  assert.ok(r.hostId);
   assert.ok(r.token && r.id);
   const cliCfg = share.createConfig(path.join(dir, 'cli.json'));
   cliCfg.set({ mode: 'client', client: r });
