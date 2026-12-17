@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Laptop, Loader2, Network, RefreshCw, Server, Unplug, X } from 'lucide-react';
+import { Check, Copy, Laptop, Loader2, Network, RefreshCw, Server, Unplug, X } from 'lucide-react';
 import { local } from '@/api/base44Client';
 import { confirmDialog } from '@/lib/confirm-dialog';
 
@@ -32,8 +32,10 @@ const when = (iso) => {
   return d.toLocaleDateString('ko-KR');
 };
 
-/** 본점 PC에 연결하는 칸(설정 화면, 첫 화면에서 같이 쓴다) */
+/** 본점 PC에 연결하는 칸(설정 화면, 첫 화면에서 같이 쓴다): 초대키 하나, 또는 주소와 코드를 따로 */
 export function ShareConnectForm({ onDone }) {
+  const [invite, setInvite] = useState('');
+  const [manual, setManual] = useState(false);
   const [address, setAddress] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -43,26 +45,38 @@ export function ShareConnectForm({ onDone }) {
     e.preventDefault();
     setBusy(true); setError(''); setStatus('');
     try {
-      const r = await local.share.connect({ address, code: code.replace(/\D/g, '') });
+      const r = await local.share.connect(manual ? { address, code: code.replace(/\D/g, '') } : { invite });
       setStatus(`본점(${r.hostName})에 연결했습니다. 프로그램을 다시 켭니다…`);
       onDone?.();
     } catch (err) { setError(errText(err)); }
     finally { setBusy(false); }
   };
+  const ready = manual ? code.length === 6 && address.trim() : invite.replace(/[^0-9a-z]/gi, '').length >= 15;
   return <form onSubmit={submit} className="space-y-3">
-    <div className="grid gap-3 sm:grid-cols-[1fr_160px]">
+    {!manual ? <label className="block text-sm font-medium">초대키
+      <input value={invite} onChange={(e) => setInvite(e.target.value.toUpperCase())} required placeholder="TM-XXXX-XXXX-XXXXX" autoComplete="off" spellCheck={false} className="mt-1.5 h-12 w-full rounded-lg border px-3 font-mono text-[18px] tracking-[0.12em]" />
+    </label> : <div className="grid gap-3 sm:grid-cols-[1fr_160px]">
       <label className="block text-sm font-medium">본점 PC 주소
         <input value={address} onChange={(e) => setAddress(e.target.value)} required placeholder="예: 192.168.0.10" inputMode="decimal" autoComplete="off" className="mt-1.5 h-11 w-full rounded-lg border px-3 font-mono text-[15px]" />
       </label>
       <label className="block text-sm font-medium">연결 코드
         <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} required minLength={6} placeholder="6자리" inputMode="numeric" autoComplete="off" className="mt-1.5 h-11 w-full rounded-lg border px-3 font-mono text-[18px] tracking-[0.3em]" />
       </label>
-    </div>
-    <p className="text-[12.5px] leading-5 text-[#6B7684]">본점 PC의 <b>설정 → 사업장 공유</b>에 주소와 연결 코드가 나와 있습니다. 연결하면 이 PC는 본점의 데이터를 보고 저장하며, 이 PC에 있던 원래 데이터는 백업만 해 두고 그대로 둡니다.</p>
+    </div>}
+    <p className="text-[12.5px] leading-5 text-[#6B7684]">본점 PC의 <b>설정 → 사업장 공유</b>에 초대키가 나와 있습니다. 연결하면 이 PC는 본점의 데이터를 보고 저장하며, 이 PC에 있던 원래 데이터는 백업만 해 두고 그대로 둡니다.</p>
     {error && <p role="alert" className="text-[13px] text-[#B23B2E]">{error}</p>}
     {status && <p role="status" className="text-[13px] text-[#1F6B40]">{status}</p>}
-    <button type="submit" disabled={busy || code.length !== 6 || !address.trim()} className={`${btn} bg-[#13406E] text-white`}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Network className="h-4 w-4" />}본점에 연결</button>
+    <div className="flex flex-wrap items-center gap-3">
+      <button type="submit" disabled={busy || !ready} className={`${btn} bg-[#13406E] text-white`}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Network className="h-4 w-4" />}본점에 연결</button>
+      <button type="button" onClick={() => { setManual((v) => !v); setError(''); }} className="text-[12.5px] text-[#5C6672] underline">{manual ? '초대키로 연결' : '주소와 코드로 직접 연결'}</button>
+    </div>
   </form>;
+}
+
+function CopyButton({ text }) {
+  const [done, setDone] = useState(false);
+  return <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); } catch { /* 복사 못 함 */ } }}
+    className="inline-flex items-center gap-1 rounded-lg border border-[#CFE0F1] bg-white px-2.5 py-1.5 text-[12.5px] text-[#13406E]">{done ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{done ? '복사됨' : '복사'}</button>;
 }
 
 export default function ShareSettings() {
@@ -90,19 +104,16 @@ export default function ShareSettings() {
       <div className="rounded-xl border border-[#CFE0F1] bg-[#F3F8FD] p-4">
         <p className="flex items-center gap-2 text-sm font-semibold text-[#13406E]"><Server className="h-4 w-4" />{h.running ? '이 PC가 본점입니다' : '본점을 열지 못했습니다'}</p>
         {h.error && <p className="mt-1 text-[13px] text-[#B23B2E]">{h.error}</p>}
-        {h.running && <div className="mt-3 grid gap-4 sm:grid-cols-2">
-          <div>
-            <p className="text-[12px] text-[#5C6672]">본점 PC 주소</p>
-            {h.addresses.length ? h.addresses.map((a) => <p key={a.address} className="font-mono text-[18px] font-semibold text-[#16202A]">{a.address}</p>)
-              : <p className="text-[13px] text-[#8A5B12]">가게 네트워크에 연결되어 있지 않습니다.</p>}
-          </div>
-          <div>
-            <p className="text-[12px] text-[#5C6672]">연결 코드</p>
-            <p className="flex items-center gap-2"><span className="font-mono text-[22px] font-bold tracking-[0.25em] text-[#16202A]">{h.code}</span>
-              <button type="button" onClick={run('code', () => local.share.newCode())} disabled={!!busy} title="새 코드 만들기" aria-label="연결 코드 새로 만들기" className="rounded-lg p-1.5 text-[#5C6672] hover:bg-white"><RefreshCw className="h-4 w-4" /></button></p>
-          </div>
-        </div>}
-        <p className="mt-3 text-[12.5px] leading-5 text-[#5C6672]">다른 PC의 설정 → 사업장 공유 → <b>본점에 연결</b>에 위 주소와 코드를 넣으면 됩니다. 처음 열 때 윈도우가 방화벽 허용을 물으면 <b>개인 네트워크 허용</b>을 눌러 주세요. 본점 PC가 켜져 있어야 다른 PC가 쓸 수 있습니다.</p>
+        {h.running && (h.invites?.length ? <div className="mt-3 space-y-2">
+          <p className="text-[12px] text-[#5C6672]">초대키</p>
+          {h.invites.map((v) => <div key={v.address} className="flex flex-wrap items-center gap-2">
+            <span className="select-all rounded-lg bg-white px-3 py-1.5 font-mono text-[22px] font-bold tracking-[0.08em] text-[#16202A]">{v.invite}</span>
+            <CopyButton text={v.invite} />
+            <button type="button" onClick={run('code', () => local.share.newCode())} disabled={!!busy} title="새 초대키 만들기 (예전 키로는 새로 연결할 수 없게 됩니다)" aria-label="초대키 새로 만들기" className="rounded-lg p-1.5 text-[#5C6672] hover:bg-white"><RefreshCw className="h-4 w-4" /></button>
+          </div>)}
+          <p className="text-[12px] text-[#8A93A0]">직접 넣을 때: 주소 {h.invites.map((v) => v.address).join(', ')} · 연결 코드 {h.code}</p>
+        </div> : <p className="mt-2 text-[13px] text-[#8A5B12]">가게 네트워크에 연결되어 있지 않아 초대키를 만들 수 없습니다.</p>)}
+        <p className="mt-3 text-[12.5px] leading-5 text-[#5C6672]">다른 PC의 설정 → 사업장 공유 → <b>본점에 연결</b>에 초대키를 붙여 넣으면 됩니다. 이미 연결된 PC는 본점 PC 주소가 바뀌어도 가게 네트워크에서 스스로 다시 찾습니다. 처음 열 때 윈도우가 방화벽 허용을 물으면 <b>개인 네트워크 허용</b>을 눌러 주세요. 본점 PC가 켜져 있어야 다른 PC가 쓸 수 있습니다.</p>
       </div>
       <div>
         <p className="mb-2 text-sm font-medium">연결된 PC {h.clients.length ? `${h.clients.length}대` : ''}</p>

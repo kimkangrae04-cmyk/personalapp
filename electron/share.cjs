@@ -8,7 +8,10 @@ const os = require('os');
 const crypto = require('crypto');
 const fs = require('fs');
 
+const dgram = require('dgram');
+
 const PORT = 47123;
+const FIND_PORT = 47124; // 가게 네트워크에서 본점 찾기(주소가 바뀌었을 때)
 const APP_ID = 'trade-manager';
 const MAX_BODY = 80 * 1024 * 1024;
 
@@ -22,6 +25,34 @@ function createConfig(file) {
 }
 
 const newCode = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+
+// ── 초대키: 본점 주소 + 연결 코드를 한 줄로 (예: TM-4K7Q-92XF-B3MDA) ──
+const B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const check = (b) => b.reduce((h, x, i) => (h * 31 + x + i) & 255, 7);
+function makeInvite(ip, code) {
+  const p = String(ip || '').split('.').map(Number);
+  if (p.length !== 4 || p.some((n) => !(n >= 0 && n <= 255)) || !/^\d{6}$/.test(String(code))) return '';
+  const c = Number(code);
+  const bytes = [...p, (c >> 16) & 255, (c >> 8) & 255, c & 255];
+  bytes.push(check(bytes));
+  let bits = '';
+  for (const b of bytes) bits += b.toString(2).padStart(8, '0');
+  bits = bits.padEnd(65, '0');
+  let out = '';
+  for (let i = 0; i < 65; i += 5) out += B32[parseInt(bits.slice(i, i + 5), 2)];
+  return `TM-${out.slice(0, 4)}-${out.slice(4, 8)}-${out.slice(8)}`;
+}
+function parseInvite(text) {
+  const t = String(text || '').toUpperCase().replace(/^\s*TM/, '').replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  if (t.length !== 13 || [...t].some((ch) => !B32.includes(ch))) throw new Error('초대키가 맞지 않습니다. 본점 화면의 초대키(TM-로 시작)를 그대로 넣어 주세요.');
+  let bits = '';
+  for (const ch of t) bits += B32.indexOf(ch).toString(2).padStart(5, '0');
+  const bytes = [];
+  for (let i = 0; i < 64; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  if (check(bytes.slice(0, 7)) !== bytes[7]) throw new Error('초대키에 틀린 글자가 있습니다. 다시 확인해 주세요.');
+  const code = String((bytes[4] << 16) | (bytes[5] << 8) | bytes[6]).padStart(6, '0');
+  return { address: bytes.slice(0, 4).join('.'), code };
+}
 const newToken = () => crypto.randomBytes(24).toString('hex');
 
 // 가게 네트워크(사설 주소)·이 PC·Tailscale 같은 개인 연결망에서 온 요청만 받는다
@@ -106,7 +137,7 @@ function createHost({ config, handlers, onClientsChanged = () => {}, onRemoteWri
       const client = { id: crypto.randomBytes(6).toString('hex'), name: String(body.name || '이름 없는 PC').slice(0, 60), token: newToken(), pairedAt: new Date().toISOString(), lastSeen: new Date().toISOString(), lastSeenMs: Date.now(), address: remote.replace(/^::ffff:/, '') };
       cfg().host.clients.push(client);
       config.save(); onClientsChanged();
-      return sendJson(res, 200, { id: client.id, token: client.token, name: handlers.name(), version: handlers.version() });
+      return sendJson(res, 200, { id: client.id, token: client.token, hostId: cfg().host.id, name: handlers.name(), version: handlers.version() });
     }
 
     const client = clientFor(req);
@@ -159,10 +190,28 @@ function createHost({ config, handlers, onClientsChanged = () => {}, onRemoteWri
     }
   }
 
+  // 본점 찾기: 같은 네트워크의 지점이 "거래 관리자 본점?" 하고 물으면 대답한다
+  let finder = null;
+  function startFinder() {
+    try {
+      finder = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+      finder.on('message', (msg, rinfo) => {
+        if (msg.toString() !== 'TM-FIND' || !isPrivate(rinfo.address)) return;
+        const reply = Buffer.from(JSON.stringify({ app: APP_ID, id: cfg().host.id, port: PORT }));
+        finder.send(reply, rinfo.port, rinfo.address);
+      });
+      finder.on('error', () => { try { finder.close(); } catch { /* 무시 */ } finder = null; });
+      finder.bind(FIND_PORT);
+    } catch { finder = null; }
+  }
+
   return {
     start() {
       if (server) return Promise.resolve();
-      if (!cfg().host.code) { cfg().host.code = newCode(); config.save(); }
+      if (!cfg().host.code) cfg().host.code = newCode();
+      if (!cfg().host.id) cfg().host.id = crypto.randomBytes(6).toString('hex');
+      config.save();
+      startFinder();
       return new Promise((resolve, reject) => {
         server = http.createServer((req, res) => {
           handle(req, res).catch((err) => { try { sendJson(res, err.status || 500, { error: err.message || '처리하지 못했습니다.' }); } catch { /* 이미 보냄 */ } });
@@ -175,6 +224,7 @@ function createHost({ config, handlers, onClientsChanged = () => {}, onRemoteWri
       for (const s of streams) { try { s.res.end(); } catch { /* 무시 */ } }
       streams.clear();
       server?.close(); server = null;
+      try { finder?.close(); } catch { /* 무시 */ } finder = null;
     },
     running: () => Boolean(server),
     broadcast,
@@ -223,9 +273,40 @@ async function hello(address) {
 
 async function pair(address, code, name) {
   const url = baseUrl(address);
-  const info = await hello(address);
+  let info;
+  try { info = await hello(address); }
+  catch (err) {
+    if (err.code === 'offline') throw new Error(`본점 PC(${url.replace(/^http:\/\//, '')})를 찾지 못했습니다. 본점 PC에서 거래 관리자가 켜져 있고 사업장 공유가 켜져 있는지, 두 PC가 같은 가게 네트워크인지 확인해 주세요. 본점에서 방화벽 허용을 눌렀는지도 확인해 주세요.`);
+    throw err;
+  }
   const data = await requestJson(`${url}/api/pair`, { body: { code, name } });
-  return { address: url, id: data.id, token: data.token, hostName: data.name || info.name, hostVersion: data.version || info.version };
+  return { address: url, id: data.id, token: data.token, hostId: data.hostId, hostName: data.name || info.name, hostVersion: data.version || info.version };
+}
+
+// 가게 네트워크에서 본점 찾기(본점 PC 주소가 바뀌었을 때). 찾으면 'http://주소:포트'
+function findHost(hostId, timeout = 1500) {
+  return new Promise((resolve) => {
+    let sock;
+    const done = (v) => { try { sock?.close(); } catch { /* 무시 */ } resolve(v); };
+    try {
+      sock = dgram.createSocket('udp4');
+      sock.on('error', () => done(null));
+      sock.on('message', (msg, rinfo) => {
+        try {
+          const d = JSON.parse(msg.toString());
+          if (d.app === APP_ID && (!hostId || d.id === hostId) && isPrivate(rinfo.address)) done(`http://${rinfo.address}:${d.port || PORT}`);
+        } catch { /* 무시 */ }
+      });
+      sock.bind(0, () => {
+        sock.setBroadcast(true);
+        const msg = Buffer.from('TM-FIND');
+        const targets = new Set(['255.255.255.255']);
+        for (const { address } of lanAddresses()) { const p = address.split('.'); targets.add(`${p[0]}.${p[1]}.${p[2]}.255`); }
+        for (const t of targets) sock.send(msg, FIND_PORT, t);
+      });
+      setTimeout(() => done(null), timeout);
+    } catch { done(null); }
+  });
 }
 
 // 본점에 맡기는 통로 + 알림 받기
@@ -297,10 +378,17 @@ function createClient({ config, onEvent = () => {}, onStatus = () => {} }) {
     req.setTimeout(45000, () => req.destroy());
     req.on('error', () => again());
   }
-  function again() {
+  let lastFind = 0;
+  async function again() {
     if (stopped) return;
     if (status.connected) setStatus({ connected: false, error: '본점 PC에 연결할 수 없습니다. 본점 PC와 거래 관리자가 켜져 있는지 확인해 주세요.' });
     clearTimeout(retry);
+    // 본점 PC의 주소가 바뀌었을 수 있다: 30초에 한 번 가게 네트워크에서 찾아본다
+    if (Date.now() - lastFind > 30000 && c()?.hostId) {
+      lastFind = Date.now();
+      const found = await findHost(c().hostId);
+      if (found && found !== c().address) config.set({ client: { ...c(), address: found } });
+    }
     retry = setTimeout(listen, 5000);
   }
 
@@ -312,4 +400,4 @@ function createClient({ config, onEvent = () => {}, onStatus = () => {} }) {
   };
 }
 
-module.exports = { PORT, createConfig, createHost, createClient, hello, pair, lanAddresses, isPrivate };
+module.exports = { PORT, createConfig, createHost, createClient, hello, pair, lanAddresses, isPrivate, makeInvite, parseInvite, findHost };

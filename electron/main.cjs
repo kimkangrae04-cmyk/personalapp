@@ -99,6 +99,7 @@ function shareState() {
       running: Boolean(shareHost?.running()),
       code: cfg.host.code,
       addresses: share.lanAddresses(),
+      invites: share.lanAddresses().map((a) => ({ address: a.address, invite: share.makeInvite(a.address, cfg.host.code) })),
       clients: cfg.host.clients.map((c) => ({ id: c.id, name: c.name, address: c.address, lastSeen: c.lastSeen, online: online.has(c.id) })),
       error: shareHostError,
     } : null,
@@ -158,8 +159,10 @@ function registerShareIpc() {
   ipcMain.handle('share:newCode', () => { shareHost?.newCode(); sendShareStatus(); return shareState(); });
   ipcMain.handle('share:removeClient', (_e, id) => { shareHost?.removeClient(id); return shareState(); });
   ipcMain.handle('share:test', (_e, address) => share.hello(address));
-  ipcMain.handle('share:connect', async (_e, { address, code }) => {
+  ipcMain.handle('share:connect', async (_e, { invite, address, code }) => {
     if (shareConfig.get().mode === 'host') throw new Error('이 PC는 본점입니다. 본점 공유를 끄고 연결해 주세요.');
+    // 초대키 하나(주소 + 코드), 또는 주소와 코드를 따로
+    if (invite) ({ address, code } = share.parseInvite(invite));
     const r = await share.pair(address, code, require('os').hostname());
     // 이 PC의 원래 데이터는 그대로 두고, 혹시 몰라 한 부 백업해 둔다
     try {
