@@ -2,7 +2,6 @@ import { createClientFromRequest } from '../sdk-stub.mjs';
 import { zipSync, strToU8 } from 'fflate';
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
-const HEADERS = ['', '거래처명', '품번', '제조사', '제품명', '수량', '단가', '비고'];
 
 function esc(value) {
   return String(value === null || value === undefined ? '' : value)
@@ -41,15 +40,42 @@ const WORKBOOK = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 const WORKBOOK_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
 
-const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="0.0"/><numFmt numFmtId="165" formatCode="#,##0.0"/></numFmts><fonts count="3"><font><sz val="11"/><color rgb="FF000000"/><name val="맑은 고딕"/><family val="3"/><charset val="129"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="맑은 고딕"/><family val="3"/><charset val="129"/></font><font><b/><sz val="12"/><color rgb="FFFFFFFF"/><name val="맑은 고딕"/><family val="3"/><charset val="129"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF4F81BD"/><bgColor rgb="FF4F81BD"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf><xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+// ===== 매입 양식(A4 세로): 거래처별 묶음 =====
+// 열: No | 품번 · 제조사 | 제품명 · 호환 OEM | 수량 | 단가 | 비고
+// 호환 OEM 번호는 제품명 밑에 작게 두 줄까지. 넘치면 "… 외 N개 ※k"로 줄이고, 맨 아래 "호환 OEM 번호 전체"에 모두 적는다.
+const COLS = [5, 30, 37, 7, 11, 15];
+const OEM_COL = 2; // 제품명 · 호환 OEM (0부터)
+const OEM_MAX_LINES = 2;
 
 function buildStyles(colorInk) {
-  if (colorInk) return STYLES;
-  return STYLES.replace(/<fgColor rgb="FF4F81BD"\/>/g, '<fgColor rgb="FFFFFFFF"/>')
-    .replace(/<bgColor rgb="FF4F81BD"\/>/g, '<bgColor rgb="FFFFFFFF"/>')
-    .replace(/<color rgb="FFFFFFFF"\/>/g, '<color rgb="FF000000"/>');
+  const ink = colorInk ? 'FF13406E' : 'FF000000';
+  const band = colorInk ? '<fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF5"/><bgColor rgb="FFE8EEF5"/></patternFill></fill>' : '<fill><patternFill patternType="none"/></fill>';
+  const font = (sz, color, b = false) => `<font>${b ? '<b/>' : ''}<sz val="${sz}"/><color rgb="${color}"/><name val="맑은 고딕"/><family val="3"/><charset val="129"/></font>`;
+  const fonts = [font(10, 'FF111111'), font(16, ink, true), font(10, 'FF444444'), font(12, ink, true), font(9, 'FF333333')];
+  const side = (style, color) => `<bottom style="${style}"><color rgb="${color}"/></bottom>`;
+  const border = (bottom) => `<border><left/><right/><top/>${bottom}<diagonal/></border>`;
+  const borders = [border('<bottom/>'), border(side('medium', ink)), border(side('medium', 'FF1F2A37')), border(side('thin', 'FFC9CFD6'))];
+  // 왼쪽 정렬 칸은 한 칸 들여 써서 옆 칸(단가 등)과 붙어 보이지 않게
+  const al = (h, v = 'top', wrap = true) => `<alignment horizontal="${h}" vertical="${v}"${h === 'left' ? ' indent="1"' : ''}${wrap ? ' wrapText="1"' : ''}/>`;
+  const xf = (font, fill, border, align, numFmt = 0) => `<xf numFmtId="${numFmt}" fontId="${font}" fillId="${fill}" borderId="${border}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"${numFmt ? ' applyNumberFormat="1"' : ''}>${align}</xf>`;
+  const xfs = [
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>', // 0
+    xf(1, 0, 1, al('left', 'bottom', false)), // 1 제목
+    xf(2, 0, 1, al('right', 'bottom', false)), // 2 제목 오른쪽(건수)
+    xf(3, 2, 0, al('left', 'center', false)), // 3 거래처 띠
+    xf(4, 0, 2, al('center', 'bottom', false)), // 4 머리글 가운데
+    xf(4, 0, 2, al('left', 'bottom', false)), // 5 머리글 왼쪽
+    xf(4, 0, 2, al('right', 'bottom', false)), // 6 머리글 오른쪽
+  ];
+  // 7~10: 보통 줄(가는 회색 밑줄), 11~14: 묶음의 마지막 줄(굵은 밑줄)
+  for (const b of [3, 2]) {
+    xfs.push(xf(0, 0, b, al('center')), xf(0, 0, b, al('left')), xf(0, 0, b, al('right')), xf(0, 0, b, al('right'), 164));
+  }
+  xfs.push(xf(3, 0, 2, al('left', 'bottom', false))); // 15 호환 번호 전체 제목
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts><fonts count="${fonts.length}">${fonts.join('')}</fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${band}</fills><borders count="${borders.length}">${borders.join('')}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 }
+const S = { title: 1, titleRight: 2, band: 3, hCenter: 4, hLeft: 5, hRight: 6, center: 7, left: 8, right: 9, money: 10, noteTitle: 15 };
 
 // ===== 호환 정품(OEM) 번호: 표 아래 빈 곳에 나열한다 =====
 // 부품 키는 화면(src/lib/parts.js partKey)과 같다.
@@ -103,83 +129,143 @@ async function loadOemMap(base44, items) {
 
 // 글자 폭(열 너비 단위): 한글 2, 나머지 1
 const textWidth = (s) => [...String(s || '')].reduce((n, ch) => n + (/[ᄀ-ᇿ㄰-㆏가-힣一-鿿]/.test(ch) ? 2 : 1.05), 0);
-const linesFor = (s, width) => Math.max(1, Math.ceil(textWidth(s) / Math.max(4, width - 2)));
+const linesFor = (s, width, scale = 1) => Math.max(1, Math.ceil(textWidth(s) / Math.max(4, (width - 2) * scale)));
+// 작은 글씨(9pt)는 10pt보다 한 줄에 조금 더 들어간다
+const SMALL = 1.1;
 
-function buildSheet(items, mode = 'date', label = '', showUnitPrice = true, oemMap = new Map()) {
+/** 글자 조각(rich text). runs: [{ text, b, color, sz }] */
+function richCell(ref, runs, style) {
+  const r = runs.filter((x) => x.text !== '' && x.text != null).map((x) => `<r><rPr><rFont val="맑은 고딕"/>${x.b ? '<b/>' : ''}<color rgb="${x.color || 'FF111111'}"/><sz val="${x.sz || 10}"/></rPr><t xml:space="preserve">${esc(x.text)}</t></r>`);
+  return r.length ? `<c r="${ref}" s="${style}" t="inlineStr"><is>${r.join('')}</is></c>` : `<c r="${ref}" s="${style}"/>`;
+}
+
+/** 제품명 밑 호환 번호: 두 줄 안에 들어가면 전부, 아니면 앞에서부터 들어가는 만큼 + "… 외 N개 ※k" */
+function oemLine(prefix, numbers, mark) {
+  const width = COLS[OEM_COL];
+  const full = prefix + numbers.join(', ');
+  if (linesFor(full, width, SMALL) <= OEM_MAX_LINES) return { text: full, cut: false };
+  let n = numbers.length - 1;
+  for (; n > 0; n -= 1) {
+    const t = `${prefix}${numbers.slice(0, n).join(', ')} … 외 ${numbers.length - n}개 ※${mark}`;
+    if (linesFor(t, width, SMALL) <= OEM_MAX_LINES) break;
+  }
+  n = Math.max(1, n);
+  return { text: `${prefix}${numbers.slice(0, n).join(', ')} … `, more: `외 ${numbers.length - n}개 ※${mark}`, cut: true };
+}
+
+function buildSheet(items, mode = 'date', label = '', showUnitPrice = true, oemMap = new Map(), colorInk = true) {
+  const ink = colorInk ? 'FF13406E' : 'FF000000';
+  const col = (i) => String.fromCharCode(65 + i);
   const rowXml = [];
-  const mergeXml = ['A1:H1'];
+  const mergeXml = [];
   const debugRows = [];
+  let r = 1;
 
-  // row 1: title band, row 2: headers
-  rowXml.push(`<row r="1" ht="22" customHeight="1"><c r="A1" s="1" t="inlineStr"><is><t xml:space="preserve">${esc(mode === 'date' ? `날짜/ ${label.slice(0,4)}년 ${label.slice(5,7)}월 ${label.slice(8,10)}일 ${WEEK[new Date(label + 'T12:00:00+09:00').getUTCDay()]}요일` : `매입내역 / ${label}`)}</t></is></c></row>`);
-  const headerCells = HEADERS.map((h, idx) => {
-    const ref = `${String.fromCharCode(65 + idx)}2`;
-    return h ? textCell(ref, h, 2) : `<c r="${ref}" s="2"/>`;
-  });
-  rowXml.push(`<row r="2" ht="21.75" customHeight="1">${headerCells.join('')}</row>`);
+  // 1행: 제목 + 건수
+  const vendors = new Set(items.map((it) => it.vendor_name || ''));
+  const title = mode === 'date'
+    ? `${label.slice(0, 4)}년 ${Number(label.slice(5, 7))}월 ${Number(label.slice(8, 10))}일 ${WEEK[new Date(label + 'T12:00:00+09:00').getUTCDay()]}요일`
+    : `매입내역 ${label.slice(0, 4)}년 ${Number(label.slice(5, 7))}월`;
+  rowXml.push(`<row r="1" ht="30" customHeight="1">${textCell('A1', title, S.title)}${'BCD'.split('').map((c) => `<c r="${c}1" s="${S.title}"/>`).join('')}${textCell('E1', `${items.length}건 · 거래처 ${vendors.size}곳`, S.titleRight)}<c r="F1" s="${S.titleRight}"/></row>`);
+  mergeXml.push('A1:D1', 'E1:F1');
+  r = 3; // 한 줄 띄운다
 
-  let r = 3;
-  let i = 0;
+  // 호환 번호(품번과 다른 번호만), 부품마다 한 번 계산
+  const oemOf = (it) => {
+    const own = looseNo(it.part_no);
+    return (oemMap.get(partKeyOf(it)) || []).filter((n) => looseNo(n) && looseNo(n) !== own);
+  };
+  const notes = []; // 두 줄을 넘는 부품: { mark, it, no, text }
+  const noteMark = new Map(); // 부품 키 → ※ 번호
+
+  const header = () => {
+    const h = ['No', '품번 · 제조사', '제품명 · 호환 OEM', '수량', '단가', '비고'];
+    const st = [S.hCenter, S.hLeft, S.hLeft, S.hRight, S.hRight, S.hLeft];
+    rowXml.push(`<row r="${r}" ht="18" customHeight="1">${h.map((t, i) => textCell(`${col(i)}${r}`, t, st[i])).join('')}</row>`);
+    r += 1;
+  };
+
+  let i = 0, no = 0;
   while (i < items.length) {
-    const dateKey = items[i].purchase_date;
+    const date = items[i].purchase_date;
+    const vendor = items[i].vendor_name || '';
     const group = [];
-    while (i < items.length && items[i].purchase_date === dateKey) {
-      group.push(items[i]);
-      i += 1;
-    }
-    const startRow = r;
+    while (i < items.length && items[i].purchase_date === date && (items[i].vendor_name || '') === vendor) group.push(items[i++]);
+
+    // 거래처 띠: 이름 + 건수 (월별 양식은 날짜도)
+    rowXml.push(`<row r="${r}" ht="24" customHeight="1">${richCell(`A${r}`, [
+      ...(mode === 'date' ? [] : [{ text: `${dateText(date)}  ·  `, color: ink, sz: 11 }]),
+      { text: vendor || '거래처 없음', b: true, color: ink, sz: 12 },
+      { text: `   ${group.length}건`, color: 'FF333333', sz: 10 },
+    ], S.band)}${'BCDEF'.split('').map((c) => `<c r="${c}${r}" s="${S.band}"/>`).join('')}</row>`);
+    mergeXml.push(`A${r}:F${r}`);
+    r += 1;
+    header();
+
     group.forEach((it, gi) => {
-      const cells = [];
-      cells.push(mode === 'date' ? numCell(`A${r}`, r - 2, 4) : (gi === 0 ? textCell(`A${r}`, dateText(dateKey), 4) : textCell(`A${r}`, '', 4)));
-      cells.push(textCell(`B${r}`, it.vendor_name, 3));
-      cells.push(textCell(`C${r}`, it.part_no, 3));
-      cells.push(textCell(`D${r}`, it.manufacturer || '', 4));
-      cells.push(textCell(`E${r}`, it.product_name, 3));
-      cells.push(numCell(`F${r}`, it.quantity, 5));
-      cells.push(showUnitPrice ? numCell(`G${r}`, it.unit_price, 6) : textCell(`G${r}`, '.', 4));
-      cells.push(textCell(`H${r}`, it.memo, 3));
-      rowXml.push(`<row r="${r}" ht="19.5" customHeight="1">${cells.join('')}</row>`);
-      debugRows.push([dateText(dateKey), it.vendor_name || '', it.part_no || '', it.manufacturer || '', it.product_name || '', it.quantity || 0, showUnitPrice ? (it.unit_price || 0) : '.', it.memo || '']);
+      no += 1;
+      const base = gi === group.length - 1 ? 11 : 7; // 마지막 줄은 굵은 밑줄
+      const numbers = oemOf(it);
+      const key = partKeyOf(it);
+      const maker = cleanText(it.oem_manufacturer);
+      const prefix = `OEM ${maker ? maker + ' ' : ''}`;
+      let oem = null;
+      if (numbers.length) {
+        const mark = noteMark.get(key) ?? notes.length + 1;
+        oem = oemLine(prefix, numbers, mark);
+        if (oem.cut && !noteMark.has(key)) {
+          noteMark.set(key, mark);
+          notes.push({ mark, it, no, text: prefix + numbers.join(', ') });
+        }
+      }
+      const name = cleanText(it.product_name);
+      const nameRuns = [{ text: name }];
+      if (oem) {
+        nameRuns.push({ text: (name ? '\n' : '') + oem.text, color: 'FF555555', sz: 9 });
+        if (oem.more) nameRuns.push({ text: oem.more, b: true, color: ink, sz: 9 });
+      }
+      const pn = cleanText(it.part_no);
+      const mk = cleanText(it.manufacturer);
+      const pnRuns = [{ text: pn, b: true }, { text: mk ? (pn ? ' · ' : '') + mk : '', color: 'FF444444' }];
+
+      const lines = Math.max(
+        linesFor(name, COLS[OEM_COL]) + (oem ? Math.min(OEM_MAX_LINES, linesFor(oem.text + (oem.more || ''), COLS[OEM_COL], SMALL)) : 0),
+        linesFor(pn + (mk ? ' · ' + mk : ''), COLS[1]),
+        linesFor(it.memo, COLS[5]),
+      );
+      const ht = Math.max(21, 6 + linesFor(name, COLS[OEM_COL]) * 14 + (oem ? Math.min(OEM_MAX_LINES, linesFor(oem.text + (oem.more || ''), COLS[OEM_COL], SMALL)) * 12 : 0), 6 + lines * 14);
+
+      rowXml.push(`<row r="${r}" ht="${ht}" customHeight="1">${numCell(`A${r}`, no, base)}${richCell(`B${r}`, pnRuns, base + 1)}${richCell(`C${r}`, nameRuns, base + 1)}${numCell(`D${r}`, it.quantity, base + 2)}${showUnitPrice ? numCell(`E${r}`, it.unit_price, base + 3) : textCell(`E${r}`, '.', base + 2)}${textCell(`F${r}`, it.memo, base + 1)}</row>`);
+      debugRows.push([dateText(date), vendor, pn, mk, name, it.quantity || 0, showUnitPrice ? (it.unit_price || 0) : '.', it.memo || '', oem ? oem.text + (oem.more || '') : '']);
       r += 1;
     });
-    if (mode !== 'date' && r - 1 > startRow) mergeXml.push(`A${startRow}:A${r - 1}`);
+    r += 1; // 묶음 사이 한 줄
   }
 
-  // 표 아래: 품번과 다른 호환 정품(OEM) 번호가 있는 부품만 한 줄씩(같은 부품은 한 번). 품번과 같은 번호는 빼고, 남는 번호가 없으면 줄도 만들지 않는다.
-  const compat = [], seenKeys = new Set();
-  items.forEach((it, idx) => {
-    const key = partKeyOf(it);
-    if (seenKeys.has(key)) return;
-    const own = looseNo(it.part_no);
-    const numbers = (oemMap.get(key) || []).filter((n) => looseNo(n) && looseNo(n) !== own);
-    if (!numbers.length) return;
-    seenKeys.add(key);
-    compat.push({ it, no: idx + 1, numbers });
-  });
-  if (compat.length) {
-    r += 1; // 표와 한 줄 띄운다
-    rowXml.push(`<row r="${r}" ht="21" customHeight="1">${textCell(`A${r}`, '호환 정품(OEM) 부품 번호 · 품번과 다른 번호만', 1)}${'BCDEFGH'.split('').map((c) => `<c r="${c}${r}" s="1"/>`).join('')}</row>`);
-    mergeXml.push(`A${r}:H${r}`);
+  // 맨 아래: 두 줄을 넘는 부품의 호환 번호 전체
+  if (notes.length) {
+    rowXml.push(`<row r="${r}" ht="24" customHeight="1">${richCell(`A${r}`, [{ text: '호환 OEM 번호 전체', b: true, color: ink, sz: 11 }, { text: '   제품명 밑 두 줄을 넘는 부품만', color: 'FF444444', sz: 9 }], S.noteTitle)}${'BCDEF'.split('').map((c) => `<c r="${c}${r}" s="${S.noteTitle}"/>`).join('')}</row>`);
+    mergeXml.push(`A${r}:F${r}`);
     r += 1;
-    rowXml.push(`<row r="${r}" ht="19.5" customHeight="1">${textCell(`A${r}`, mode === 'date' ? 'No' : '날짜', 2)}${textCell(`B${r}`, '제품명', 2)}${textCell(`C${r}`, '품번', 2)}${textCell(`D${r}`, '제조사', 2)}${textCell(`E${r}`, '호환 정품(OEM) 번호', 2)}<c r="F${r}" s="2"/><c r="G${r}" s="2"/><c r="H${r}" s="2"/></row>`);
-    mergeXml.push(`E${r}:H${r}`);
+    rowXml.push(`<row r="${r}" ht="18" customHeight="1">${textCell(`A${r}`, '※', S.hCenter)}${textCell(`B${r}`, '제품명 · 품번 · 제조사', S.hLeft)}${textCell(`C${r}`, '호환 OEM 번호', S.hLeft)}${'DEF'.split('').map((c) => `<c r="${c}${r}" s="${S.hLeft}"/>`).join('')}</row>`);
+    mergeXml.push(`C${r}:F${r}`);
     r += 1;
-    for (const { it, no, numbers } of compat) {
-      const list = numbers.join(', ');
-      const oemMaker = cleanText(it.oem_manufacturer);
-      const text = (oemMaker ? oemMaker + ' · ' : '') + list;
-      const lines = Math.max(linesFor(text, 30 + 12 + 15 + 18.875), linesFor(it.product_name, 20), linesFor(it.part_no, 25));
-      const ht = Math.max(19.5, lines * 15 + 4.5);
-      const first = mode === 'date' ? numCell(`A${r}`, no, 4) : textCell(`A${r}`, dateText(it.purchase_date), 4);
-      rowXml.push(`<row r="${r}" ht="${ht}" customHeight="1">${first}${textCell(`B${r}`, it.product_name, 7)}${textCell(`C${r}`, it.part_no, 7)}${textCell(`D${r}`, it.manufacturer || '', 4)}${textCell(`E${r}`, text, 7)}<c r="F${r}" s="7"/><c r="G${r}" s="7"/><c r="H${r}" s="7"/></row>`);
-      mergeXml.push(`E${r}:H${r}`);
+    const wide = COLS.slice(2).reduce((a, b) => a + b, 0);
+    notes.forEach((n, k) => {
+      const base = k === notes.length - 1 ? 11 : 7;
+      const pn = cleanText(n.it.part_no), mk = cleanText(n.it.manufacturer);
+      const who = [{ text: `${cleanText(n.it.product_name)} (No ${n.no})` }, { text: `\n${pn}${mk ? ' · ' + mk : ''}`, color: 'FF444444', sz: 9 }];
+      const lines = Math.max(2, linesFor(n.text, wide, SMALL));
+      rowXml.push(`<row r="${r}" ht="${Math.max(30, 6 + lines * 13)}" customHeight="1">${richCell(`A${r}`, [{ text: String(n.mark), b: true, color: ink }], base)}${richCell(`B${r}`, who, base + 1)}${richCell(`C${r}`, [{ text: n.text, sz: 9.5 }], base + 1)}${'DEF'.split('').map((c) => `<c r="${c}${r}" s="${base + 1}"/>`).join('')}</row>`);
+      mergeXml.push(`C${r}:F${r}`);
       r += 1;
-    }
+    });
   }
 
   const lastRow = r - 1;
+  const cols = COLS.map((w, idx) => `<col min="${idx + 1}" max="${idx + 1}" width="${w}" customWidth="1"/>`).join('');
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:H${lastRow}"/><sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A3" sqref="A3"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16.5"/><cols><col min="1" max="1" width="${mode === 'date' ? 4.25 : 13}" customWidth="1"/><col min="2" max="2" width="20" customWidth="1"/><col min="3" max="3" width="25" customWidth="1"/><col min="4" max="4" width="14" customWidth="1"/><col min="5" max="5" width="30" customWidth="1"/><col min="6" max="6" width="12" customWidth="1"/><col min="7" max="7" width="15" customWidth="1"/><col min="8" max="8" width="18.875" customWidth="1"/></cols><sheetData>${rowXml.join('')}</sheetData><mergeCells count="${mergeXml.length}">${mergeXml.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:F${lastRow}"/><sheetViews><sheetView tabSelected="1" showGridLines="0" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16.5"/><cols>${cols}</cols><sheetData>${rowXml.join('')}</sheetData><mergeCells count="${mergeXml.length}">${mergeXml.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells><pageMargins left="0.45" right="0.45" top="0.55" bottom="0.55" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/></worksheet>`;
 
   return { sheet, debugRows, lastRow };
 }
@@ -237,7 +323,7 @@ export default async function (req) {
 
     // 호환 정품 번호를 못 가져오면 그 부분만 빼고 출력한다
     const oemMap = await loadOemMap(base44, items).catch(() => new Map());
-    const { sheet, debugRows, lastRow } = buildSheet(items, mode, label, showUnitPrice, oemMap);
+    const { sheet, debugRows, lastRow } = buildSheet(items, mode, label, showUnitPrice, oemMap, colorInk);
 
     const zip = zipSync(
       {
