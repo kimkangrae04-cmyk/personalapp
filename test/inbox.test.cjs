@@ -68,4 +68,20 @@ assert.equal(applyRequest(s, { request_id: 'pd-test-0007', vendors: [{ name: '�
 fs.writeFileSync(path.join(inbox, 'pd-test-0008.json'), JSON.stringify({ request_id: 'pd-test-0008', vendors: [{ name: '새거래처2' }] }));
 box.run();
 assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'Vendor.json'), 'utf8')).some((v) => v.name === '새거래처2'));
+// 부품 닉네임: 더하기·빼기만 반영 (그사이 화면에서 넣은 닉네임은 그대로), 비면 줄을 지움, 화면과 같은 부품 키
+const key6198 = JSON.stringify(['part', '81.27120-6198', 'wabco']);
+const r9 = applyRequest(s, { request_id: 'pd-test-0009', nicknames: [{ part_no: '81.27120-6198', manufacturer: 'WABCO', add: ['긴 센서', ' 긴  센서 ', 'ABS'] }] });
+assert.equal(r9.ok, true);
+assert.deepEqual(s.table('PartNickname').find((r) => r.part_key === key6198).nicknames, ['긴 센서', 'ABS']);
+s.update('PartNickname', s.table('PartNickname').find((r) => r.part_key === key6198).id, { nicknames: ['긴 센서', 'ABS', '화면에서 넣은 것'] });
+applyRequest(s, { request_id: 'pd-test-0010', nicknames: [{ part_no: '81.27120-6198', manufacturer: 'wabco', add: ['뒤 센서'], remove: ['abs'] }] });
+assert.deepEqual(s.table('PartNickname').find((r) => r.part_key === key6198).nicknames, ['긴 센서', '화면에서 넣은 것', '뒤 센서']);
+applyRequest(s, { request_id: 'pd-test-0011', nicknames: [{ part_no: '81.27120-6198', manufacturer: 'WABCO', remove: ['긴 센서', '화면에서 넣은 것', '뒤 센서'] }] });
+assert.ok(!s.table('PartNickname').some((r) => r.part_key === key6198));
+// 매입과 함께 보내도 되고, 폴더로 받으면 디스크에 저장
+changed = 0;
+fs.writeFileSync(path.join(inbox, 'pd-test-0012.json'), JSON.stringify({ request_id: 'pd-test-0012', items: [{ purchase_date: '2026-12-10', vendor_name: '원오토', part_no: 'N1', manufacturer: 'M', quantity: 1, unit_price: 1 }], nicknames: [{ part_no: 'N1', manufacturer: 'M', add: ['별명'] }] }));
+box.run();
+assert.equal(changed, 1);
+assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'PartNickname.json'), 'utf8')).find((r) => r.part_key === JSON.stringify(['part', 'n1', 'm'])).nicknames, ['별명']);
 console.log('inbox ok');

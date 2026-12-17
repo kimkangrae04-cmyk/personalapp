@@ -275,6 +275,7 @@ app.whenReady().then(() => {
         if (w.isDestroyed()) continue;
         w.webContents.send('db:changed', { entity: 'PurchaseItem', method: 'create' });
         w.webContents.send('db:changed', { entity: 'Vendor', method: 'create' });
+        w.webContents.send('db:changed', { entity: 'PartNickname', method: 'update' });
       }
     },
     log: (what, e) => console.error(what, e),
