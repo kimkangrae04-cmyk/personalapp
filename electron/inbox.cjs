@@ -9,7 +9,7 @@
 //       { "purchase_date": "2026-12-10", "vendor_name": "원오토", "part_no": "81.27120-6198", "product_name": "ABS 센서(긴)",
 //         "manufacturer": "WABCO", "oem_part_nos": [], "quantity": 3, "unit_price": 140000, "memo": "" } ],
 //     "vendors": [ { "name": "디디엠 대덕", "memo": "사업자 101-01-84836" } ],   ← 거래처만 더할 때 (items 없이도 됨)
-//     "nicknames": [ { "part_no": "81.27421-0264", "manufacturer": "HELLA", "product_name": "배기온도 센서",
+//     "nicknames": [ { "part_key": "[\"part\",\"81.27421-0264\",\"hella\"]" (또는 part_no·manufacturer·product_name),
 //                      "add": ["일자 센서"], "remove": ["옛 이름"] } ] }   ← 부품 닉네임 더하기·빼기 (items 없이도 됨)
 //   닉네임은 거래 관리자 화면과 같은 곳(PartNickname, 부품 키마다 한 줄)에 저장한다. 목록을 통째로 바꾸지 않고
 //   더할 것·뺄 것만 받으므로, 그사이 거래 관리자에서 고친 닉네임이 지워지지 않는다.
@@ -58,8 +58,11 @@ function applyRequest(store, req, today = calendarToday()) {
     return list.slice(0, 20);
   };
   for (const n of nickChanges) {
-    if (!n || (!clean(n.part_no) && !clean(n.product_name))) { out.errors.push({ nickname: true, reason: '닉네임을 붙일 부품(품번 또는 제품명)을 확인하세요' }); continue; }
-    const key = partKey(n);
+    // part_key(거래 관리자 부품 키 그대로)가 있으면 그것을, 없으면 품번·제조사(품번이 없으면 제품명)로 만든다
+    let key = null;
+    try { const k = JSON.parse(String(n && n.part_key || '')); if (Array.isArray(k) && k.length === 3 && (k[0] === 'part' || k[0] === 'name') && k.every((x) => typeof x === 'string') && k[1]) key = JSON.stringify(k); } catch { /* 아래에서 만든다 */ }
+    if (!key && n && (clean(n.part_no) || clean(n.product_name))) key = partKey(n);
+    if (!key) { out.errors.push({ nickname: true, reason: '닉네임을 붙일 부품(품번 또는 제품명)을 확인하세요' }); continue; }
     const add = cleanNicks(Array.isArray(n.add) ? n.add : []);
     const remove = new Set(cleanNicks(Array.isArray(n.remove) ? n.remove : []).map((v) => v.toLocaleLowerCase()));
     const row = store.table('PartNickname').find((r) => r.part_key === key);

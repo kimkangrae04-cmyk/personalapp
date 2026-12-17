@@ -84,4 +84,9 @@ fs.writeFileSync(path.join(inbox, 'pd-test-0012.json'), JSON.stringify({ request
 box.run();
 assert.equal(changed, 1);
 assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'PartNickname.json'), 'utf8')).find((r) => r.part_key === JSON.stringify(['part', 'n1', 'm'])).nicknames, ['별명']);
+// part_key를 그대로 주면 그 부품에 (이름으로 만든 부품도)
+const nameKey = JSON.stringify(['name', '뒤 브레이크 호스', '']);
+applyRequest(s, { request_id: 'pd-test-0013', nicknames: [{ part_key: nameKey, add: ['뒷호스'] }] });
+assert.deepEqual(s.table('PartNickname').find((r) => r.part_key === nameKey).nicknames, ['뒷호스']);
+assert.equal(applyRequest(s, { request_id: 'pd-test-0014', nicknames: [{ part_key: '["x"]', add: ['a'] }] }).ok, false);
 console.log('inbox ok');
