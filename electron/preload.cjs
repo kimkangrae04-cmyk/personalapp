@@ -40,5 +40,15 @@ contextBridge.exposeInMainWorld('tmLocal', {
   printLedgerDays: (opts) => ipcRenderer.invoke('ledger:printDays', opts),
   printSaved: (p) => ipcRenderer.invoke('printSaved', p),
   defaultPrinter: () => ipcRenderer.invoke('printer:default'),
+  share: {
+    state: () => ipcRenderer.invoke('share:state'),
+    host: () => ipcRenderer.invoke('share:host'),
+    off: () => ipcRenderer.invoke('share:off'),
+    newCode: () => ipcRenderer.invoke('share:newCode'),
+    removeClient: (id) => ipcRenderer.invoke('share:removeClient', id),
+    test: (address) => ipcRenderer.invoke('share:test', address),
+    connect: (opts) => ipcRenderer.invoke('share:connect', opts),
+    onStatus: (cb) => { const h = (_e, s) => cb(s); ipcRenderer.on('share:status', h); return () => ipcRenderer.removeListener('share:status', h); },
+  },
   onImportProgress: (cb) => { const h = (_e, text) => cb(text); ipcRenderer.on('import:progress', h); return () => ipcRenderer.removeListener('import:progress', h); },
 });

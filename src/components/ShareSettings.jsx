@@ -1,0 +1,156 @@
+import { useEffect, useState } from 'react';
+import { Laptop, Loader2, Network, RefreshCw, Server, Unplug, X } from 'lucide-react';
+import { local } from '@/api/base44Client';
+import { confirmDialog } from '@/lib/confirm-dialog';
+
+// 사업장 공유: 이 PC를 본점으로 열거나, 본점 PC에 지점으로 연결한다.
+const card = 'space-y-4 rounded-2xl border bg-white p-6';
+const btn = 'inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-medium disabled:opacity-50';
+const errText = (err) => String(err?.message || err).replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '');
+
+export function useShareState() {
+  const [state, setState] = useState(null);
+  useEffect(() => {
+    const s = local?.share;
+    if (!s) return undefined;
+    s.state().then(setState).catch(() => {});
+    const off = s.onStatus(setState);
+    // 지점 PC 목록의 '연결됨' 표시를 가끔 새로 고친다
+    const t = setInterval(() => s.state().then(setState).catch(() => {}), 10000);
+    return () => { off?.(); clearInterval(t); };
+  }, []);
+  return [state, setState];
+}
+
+const when = (iso) => {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  const diff = (Date.now() - d.getTime()) / 1000;
+  if (diff < 90) return '방금';
+  if (diff < 3600) return `${Math.round(diff / 60)}분 전`;
+  if (diff < 86400) return `${Math.round(diff / 3600)}시간 전`;
+  return d.toLocaleDateString('ko-KR');
+};
+
+/** 본점 PC에 연결하는 칸(설정 화면, 첫 화면에서 같이 쓴다) */
+export function ShareConnectForm({ onDone }) {
+  const [address, setAddress] = useState('');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [status, setStatus] = useState('');
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError(''); setStatus('');
+    try {
+      const r = await local.share.connect({ address, code: code.replace(/\D/g, '') });
+      setStatus(`본점(${r.hostName})에 연결했습니다. 프로그램을 다시 켭니다…`);
+      onDone?.();
+    } catch (err) { setError(errText(err)); }
+    finally { setBusy(false); }
+  };
+  return <form onSubmit={submit} className="space-y-3">
+    <div className="grid gap-3 sm:grid-cols-[1fr_160px]">
+      <label className="block text-sm font-medium">본점 PC 주소
+        <input value={address} onChange={(e) => setAddress(e.target.value)} required placeholder="예: 192.168.0.10" inputMode="decimal" autoComplete="off" className="mt-1.5 h-11 w-full rounded-lg border px-3 font-mono text-[15px]" />
+      </label>
+      <label className="block text-sm font-medium">연결 코드
+        <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} required minLength={6} placeholder="6자리" inputMode="numeric" autoComplete="off" className="mt-1.5 h-11 w-full rounded-lg border px-3 font-mono text-[18px] tracking-[0.3em]" />
+      </label>
+    </div>
+    <p className="text-[12.5px] leading-5 text-[#6B7684]">본점 PC의 <b>설정 → 사업장 공유</b>에 주소와 연결 코드가 나와 있습니다. 연결하면 이 PC는 본점의 데이터를 보고 저장하며, 이 PC에 있던 원래 데이터는 백업만 해 두고 그대로 둡니다.</p>
+    {error && <p role="alert" className="text-[13px] text-[#B23B2E]">{error}</p>}
+    {status && <p role="status" className="text-[13px] text-[#1F6B40]">{status}</p>}
+    <button type="submit" disabled={busy || code.length !== 6 || !address.trim()} className={`${btn} bg-[#13406E] text-white`}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Network className="h-4 w-4" />}본점에 연결</button>
+  </form>;
+}
+
+export default function ShareSettings() {
+  const [state, setState] = useShareState();
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [connecting, setConnecting] = useState(false);
+  if (!local?.share || !state) return null;
+
+  const run = (key, fn) => async () => {
+    setBusy(key); setError('');
+    try { const r = await fn(); if (r?.mode) setState(r); } catch (err) { setError(errText(err)); } finally { setBusy(''); }
+  };
+
+  const head = <div>
+    <h2 className="flex items-center gap-2 font-semibold"><Network className="h-4 w-4 text-[#13406E]" />사업장 공유</h2>
+    <p className="mt-1 text-sm text-[#6B7684]">가게의 다른 PC와 같은 데이터를 함께 씁니다. 한 PC(본점)가 데이터를 맡고, 다른 PC는 가게 네트워크로 본점에 붙습니다. 데이터는 가게 밖으로 나가지 않습니다.</p>
+  </div>;
+  const errorBox = error && <p role="alert" className="text-[13px] text-[#B23B2E]">{error}</p>;
+
+  if (state.mode === 'host' && state.host) {
+    const h = state.host;
+    return <section className={card}>
+      {head}
+      <div className="rounded-xl border border-[#CFE0F1] bg-[#F3F8FD] p-4">
+        <p className="flex items-center gap-2 text-sm font-semibold text-[#13406E]"><Server className="h-4 w-4" />{h.running ? '이 PC가 본점입니다' : '본점을 열지 못했습니다'}</p>
+        {h.error && <p className="mt-1 text-[13px] text-[#B23B2E]">{h.error}</p>}
+        {h.running && <div className="mt-3 grid gap-4 sm:grid-cols-2">
+          <div>
+            <p className="text-[12px] text-[#5C6672]">본점 PC 주소</p>
+            {h.addresses.length ? h.addresses.map((a) => <p key={a.address} className="font-mono text-[18px] font-semibold text-[#16202A]">{a.address}</p>)
+              : <p className="text-[13px] text-[#8A5B12]">가게 네트워크에 연결되어 있지 않습니다.</p>}
+          </div>
+          <div>
+            <p className="text-[12px] text-[#5C6672]">연결 코드</p>
+            <p className="flex items-center gap-2"><span className="font-mono text-[22px] font-bold tracking-[0.25em] text-[#16202A]">{h.code}</span>
+              <button type="button" onClick={run('code', () => local.share.newCode())} disabled={!!busy} title="새 코드 만들기" aria-label="연결 코드 새로 만들기" className="rounded-lg p-1.5 text-[#5C6672] hover:bg-white"><RefreshCw className="h-4 w-4" /></button></p>
+          </div>
+        </div>}
+        <p className="mt-3 text-[12.5px] leading-5 text-[#5C6672]">다른 PC의 설정 → 사업장 공유 → <b>본점에 연결</b>에 위 주소와 코드를 넣으면 됩니다. 처음 열 때 윈도우가 방화벽 허용을 물으면 <b>개인 네트워크 허용</b>을 눌러 주세요. 본점 PC가 켜져 있어야 다른 PC가 쓸 수 있습니다.</p>
+      </div>
+      <div>
+        <p className="mb-2 text-sm font-medium">연결된 PC {h.clients.length ? `${h.clients.length}대` : ''}</p>
+        {h.clients.length ? <ul className="divide-y divide-[#EDEFF3] rounded-xl border">{h.clients.map((c) => <li key={c.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-sm font-medium"><Laptop className="h-4 w-4 text-[#5C6672]" />{c.name}
+              <span className={`rounded-full px-2 py-0.5 text-[11px] ${c.online ? 'bg-[#E7F5EC] text-[#1F6B40]' : 'bg-[#F1F3F5] text-[#6B7684]'}`}>{c.online ? '연결됨' : '꺼짐'}</span></p>
+            <p className="text-[12px] text-[#8A93A0]">{c.address || '-'} · 마지막 접속 {when(c.lastSeen)}</p>
+          </div>
+          <button type="button" disabled={!!busy} onClick={async () => { if (await confirmDialog({ title: `${c.name}의 연결을 끊을까요?`, description: '그 PC는 다시 연결 코드를 넣어야 본점 데이터를 쓸 수 있습니다.', confirmLabel: '연결 끊기' })) run('rm' + c.id, () => local.share.removeClient(c.id))(); }} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[13px] text-[#B23B2E] hover:bg-[#FDF1F0]"><X className="h-4 w-4" />내보내기</button>
+        </li>)}</ul> : <p className="text-[13px] text-[#8A93A0]">아직 연결된 PC가 없습니다.</p>}
+      </div>
+      {errorBox}
+      <button type="button" disabled={!!busy} onClick={async () => { if (await confirmDialog({ title: '본점 공유를 끌까요?', description: '연결된 PC들은 본점 데이터를 쓸 수 없게 됩니다. 이 PC의 데이터는 그대로입니다.', confirmLabel: '공유 끄기' })) run('off', () => local.share.off())(); }} className={`${btn} border border-[#DDE1E7] bg-white text-[#3F4954]`}><Unplug className="h-4 w-4" />본점 공유 끄기</button>
+    </section>;
+  }
+
+  if (state.mode === 'client' && state.client) {
+    const c = state.client;
+    const mismatch = c.hostVersion && c.hostVersion !== state.version;
+    return <section className={card}>
+      {head}
+      <div className={`rounded-xl border p-4 ${c.connected ? 'border-[#CFE6D8] bg-[#F1FAF4]' : 'border-[#F2C9C4] bg-[#FDF3F2]'}`}>
+        <p className={`flex items-center gap-2 text-sm font-semibold ${c.connected ? 'text-[#1F6B40]' : 'text-[#B23B2E]'}`}><Laptop className="h-4 w-4" />{c.connected ? `본점(${c.hostName})에 연결되어 있습니다` : '본점 PC에 연결할 수 없습니다'}</p>
+        <p className="mt-1 font-mono text-[13px] text-[#3F4954]">{c.address.replace(/^http:\/\//, '')}</p>
+        {!c.connected && <p className="mt-1 text-[12.5px] text-[#5C6672]">{c.error || '본점 PC와 거래 관리자가 켜져 있는지 확인해 주세요.'}</p>}
+        {mismatch && <p className="mt-2 text-[12.5px] text-[#8A5B12]">본점은 {c.hostVersion}, 이 PC는 {state.version}입니다. 두 PC 모두 최신 버전으로 업데이트해 주세요.</p>}
+      </div>
+      <p className="text-[12.5px] leading-5 text-[#6B7684]">이 PC는 본점의 데이터를 보고 저장합니다. 백업과 데이터 가져오기, 매입 받기 함(PhotoDrop)은 본점 PC에서 합니다. 연결을 끊으면 이 PC에 원래 있던 데이터로 돌아갑니다.</p>
+      {c.unpaired && <ShareConnectForm />}
+      {errorBox}
+      <button type="button" disabled={!!busy} onClick={async () => { if (await confirmDialog({ title: '본점과 연결을 끊을까요?', description: '프로그램을 다시 켜고 이 PC의 원래 데이터로 돌아갑니다. 본점 데이터는 그대로입니다.', confirmLabel: '연결 끊기' })) run('off', () => local.share.off())(); }} className={`${btn} border border-[#DDE1E7] bg-white text-[#3F4954]`}><Unplug className="h-4 w-4" />연결 끊기</button>
+    </section>;
+  }
+
+  return <section className={card}>
+    {head}
+    <div className="grid gap-3 sm:grid-cols-2">
+      <button type="button" disabled={!!busy} onClick={run('host', () => local.share.host())} className="flex flex-col items-start gap-1 rounded-xl border border-[#DDE1E7] p-4 text-left transition hover:border-[#13406E] disabled:opacity-50">
+        <span className="flex items-center gap-2 text-sm font-semibold text-[#13406E]">{busy === 'host' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Server className="h-4 w-4" />}이 PC를 본점으로</span>
+        <span className="text-[12.5px] text-[#6B7684]">이 PC의 데이터를 다른 PC와 함께 씁니다. 보통 켜 두는 PC가 좋습니다.</span>
+      </button>
+      <button type="button" disabled={!!busy} onClick={() => setConnecting((v) => !v)} aria-expanded={connecting} className="flex flex-col items-start gap-1 rounded-xl border border-[#DDE1E7] p-4 text-left transition hover:border-[#13406E] disabled:opacity-50">
+        <span className="flex items-center gap-2 text-sm font-semibold text-[#13406E]"><Laptop className="h-4 w-4" />본점에 연결</span>
+        <span className="text-[12.5px] text-[#6B7684]">다른 PC(본점)의 데이터를 이 PC에서 보고 입력합니다.</span>
+      </button>
+    </div>
+    {connecting && <div className="rounded-xl border border-[#E6E8EC] p-4"><ShareConnectForm /></div>}
+    {errorBox}
+  </section>;
+}
