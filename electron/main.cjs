@@ -1,5 +1,5 @@
 // 거래 관리자 — 윈도우 프로그램(Electron) 본체
-const { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, net, shell, Menu, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -11,6 +11,7 @@ const { createTemplates } = require('./templates.cjs');
 const { setupUpdater } = require('./updater.cjs');
 const { createWidgetHost } = require('./widget.cjs');
 const { createInbox } = require('./inbox.cjs');
+const share = require('./share.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'tmfile', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -26,6 +27,12 @@ let backupDir = '';
 let templates = null;
 let widgetHost = null;
 let quitting = false;
+// 사업장 공유
+let shareConfig = null;
+let shareHost = null;   // 본점일 때
+let shareClient = null; // 지점일 때
+// 지점으로 정해져 있으면(연결이 끊겼거나 다시 연결해야 해도) 이 PC의 데이터 대신 본점을 쓴다. 엉뚱한 데이터에 저장하지 않게
+const isClient = () => shareConfig?.get().mode === 'client' && Boolean(shareConfig.get().client);
 // 이 세션에서 저장한 엑셀 파일만 열어 준다(아무 경로나 열지 않게)
 const savedPaths = new Set();
 
@@ -41,7 +48,7 @@ function paths() {
 // 하루에 한 번, 끝낼 때 기록만 자동 백업(사진은 files 폴더에 그대로 있다). 최근 30개만 남긴다.
 function autoBackup() {
   try {
-    if (!store) return;
+    if (!store || isClient()) return; // 지점 PC의 데이터는 본점에 있다
     store.flush();
     const day = new Date().toISOString().slice(0, 10);
     const target = path.join(backupDir, `자동백업_${day}.json`);
@@ -59,43 +66,235 @@ async function fetchBytes(url) {
 }
 
 const WRITES = new Set(['create', 'bulkCreate', 'update', 'delete', 'deleteMany']);
+const DB_METHODS = ['filter', 'list', 'get', 'create', 'bulkCreate', 'update', 'delete', 'deleteMany', 'aggregate'];
+
+// ── 이 PC 사용자(닉네임) ── 매입·반품을 새로 적을 때 누가 적었는지 붙인다
+const STAMPED = new Set(['PurchaseItem', 'ReturnItem']);
+let profile = null;
+function profileFile() { return path.join(app.getPath('userData'), 'profile.json'); }
+function loadProfile() {
+  try { profile = JSON.parse(fs.readFileSync(profileFile(), 'utf8')); } catch { profile = null; }
+  if (!profile?.id) { profile = { id: require('crypto').randomBytes(8).toString('hex'), nickname: '', color: '' }; saveProfile(); }
+  return profile;
+}
+function saveProfile() { try { fs.writeFileSync(profileFile(), JSON.stringify(profile, null, 2)); } catch { /* 무시 */ } }
+function stamp(entity, method, args) {
+  if (!STAMPED.has(entity) || !profile) return args;
+  const add = (r) => (r && typeof r === 'object' && !r.entered_by ? { ...r, entered_by: profile.id, entered_by_name: profile.nickname || '', entered_by_color: profile.color || '' } : r);
+  if (method === 'create') return [add(args[0]), ...args.slice(1)];
+  if (method === 'bulkCreate' && Array.isArray(args[0])) return [args[0].map(add), ...args.slice(1)];
+  return args;
+}
+
+function notifyWindows(info, except) {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && w.webContents !== except) w.webContents.send('db:changed', info);
+}
+const countAll = () => Object.fromEntries(store.names().map((n) => [n, store.table(n).length]));
+const runFn = (name, body) => (isClient() ? shareClient.call('/api/fn', { name, body }, { timeout: 120000 }) : functions.run(name, body, { store, templates }));
+function saveUpload({ name, type, bytes }) {
+  const fileName = fileNameFor(`${Date.now()}-${Math.random()}-${name || 'file'}`, type);
+  fs.writeFileSync(path.join(filesDir, fileName), bytes);
+  return { file_url: FILE_SCHEME + fileName };
+}
+function backupJson(settings) {
+  store.flush();
+  return JSON.stringify({ ...buildBackup({ store, filesDir, settings }), templates: templates.toBackup() });
+}
+
+// ── 사업장 공유 ──
+function sendShareStatus() {
+  const st = shareState();
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('share:status', st);
+}
+function shareState() {
+  const cfg = shareConfig.get();
+  const online = shareHost ? shareHost.online() : new Set();
+  return {
+    mode: cfg.mode,
+    port: share.PORT,
+    version: app.getVersion(),
+    computerName: require('os').hostname(),
+    host: cfg.mode === 'host' ? {
+      running: Boolean(shareHost?.running()),
+      ...(shareHost ? shareHost.invite() : { code: '', alive: false }),
+      digits: shareHost?.digits() || '',
+      alert: shareAlert,
+      addresses: share.lanAddresses(),
+      invites: shareHost?.invite().alive ? share.lanAddresses().map((a) => ({ address: a.address, invite: share.makeInvite(a.address, cfg.host.code) })) : [],
+      clients: cfg.host.clients.map((c) => ({ id: c.id, name: c.name, address: c.address, lastSeen: c.lastSeen, online: online.has(c.id) })),
+      error: shareHostError,
+    } : null,
+    client: cfg.mode === 'client' && cfg.client ? { address: cfg.client.address, hostName: cfg.client.hostName, ...(shareClient?.status() || {}) } : null,
+  };
+}
+let shareHostError = '';
+let shareAlert = '';
+// 본점 보안 인증서: 처음 한 번 만들어 두고 계속 쓴다(열쇠는 윈도우 보안 저장소로 암호화)
+async function shareTls() {
+  const file = path.join(app.getPath('userData'), 'share-tls.json');
+  try {
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (saved.cert && saved.sealedKey) return { cert: saved.cert, key: shareSecret.open(saved.sealedKey) };
+  } catch { /* 처음 */ }
+  const tls = await share.makeTls();
+  fs.writeFileSync(file, JSON.stringify({ cert: tls.cert, sealedKey: shareSecret.seal(tls.key) }), { mode: 0o600 });
+  return tls;
+}
+// 지점의 열쇠·본점의 인증서 열쇠를 디스크에 둘 때 암호화(윈도우 사용자 계정으로 잠김)
+const shareSecret = {
+  seal: (text) => (safeStorage.isEncryptionAvailable() ? 'v1:' + safeStorage.encryptString(text).toString('base64') : 'plain:' + text),
+  open: (s) => (String(s).startsWith('v1:') ? safeStorage.decryptString(Buffer.from(String(s).slice(3), 'base64')) : String(s).replace(/^plain:/, '')),
+};
+// 새 PC의 연결 요청: 본점 화면에서 허용해야 연결된다(기본은 거부)
+async function askShareApproval({ name, address, digits }) {
+  showMain('/settings');
+  const parent = win && !win.isDestroyed() ? win : undefined;
+  if (parent) { parent.show(); parent.focus(); parent.flashFrame?.(true); }
+  const r = await dialog.showMessageBox(parent, {
+    type: 'question',
+    title: '사업장 공유 · 새 PC 연결 요청',
+    message: `'${name}' PC가 이 본점에 연결하려고 합니다.`,
+    detail: `주소: ${address}\n확인 번호: ${digits}\n\n연결하려는 PC 화면에도 같은 확인 번호가 나와야 합니다. 번호가 다르거나 모르는 PC라면 거부를 누르세요.\n허용하면 그 PC가 이 PC의 모든 매입·거래처·단가 기록을 보고 고칠 수 있습니다.`,
+    buttons: ['거부', '허용'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  parent?.flashFrame?.(false);
+  return r.response === 1;
+}
+async function startShareHost() {
+  shareHost = share.createHost({
+    config: shareConfig,
+    askApproval: askShareApproval,
+    onAlert: (text) => { shareAlert = text; sendShareStatus(); },
+    handlers: {
+      tls: shareTls,
+      version: () => app.getVersion(),
+      name: () => require('os').hostname(),
+      db: (method, entity, args) => {
+        if (!DB_METHODS.includes(method) || !share.ENTITY_RE.test(String(entity || ''))) throw new Error('지원하지 않는 기능: ' + method);
+        return store[method](entity, ...(Array.isArray(args) ? args : []));
+      },
+      names: () => store.names(),
+      count: countAll,
+      fn: (name, body) => functions.run(name, body, { store, templates }),
+      upload: saveUpload,
+      filePath: (name) => (/^[A-Za-z0-9._-]+$/.test(name) ? path.join(filesDir, name) : null),
+      templates: { info: () => templates.info(), save: (k, b) => templates.save(k, b), remove: (k) => templates.remove(k) },
+      backup: (settings) => backupJson(settings),
+    },
+    onClientsChanged: () => sendShareStatus(),
+    // 지점에서 저장하면 본점의 창들도 다시 불러온다
+    onRemoteWrite: (ev) => notifyWindows({ entity: ev.entity, method: ev.method, remote: true }),
+  });
+  try { await shareHost.start(); shareHostError = ''; }
+  catch (err) { shareHostError = err.message; shareHost = null; }
+  sendShareStatus();
+}
+function relaunch() {
+  quitting = true;
+  try { store?.flush(); } catch { /* 무시 */ }
+  app.relaunch();
+  app.exit(0);
+}
+function registerShareIpc() {
+  ipcMain.handle('share:state', () => shareState());
+  ipcMain.handle('share:host', async () => {
+    if (isClient()) throw new Error('지점 연결을 먼저 끊어 주세요.');
+    shareConfig.set({ mode: 'host' });
+    if (!shareHost) await startShareHost();
+    return shareState();
+  });
+  ipcMain.handle('share:off', () => {
+    const wasClient = isClient();
+    shareHost?.stop(); shareHost = null;
+    shareConfig.set({ mode: 'off', client: null });
+    // 지점이었다면 이 PC 원래 데이터로 다시 켠다
+    if (wasClient) setTimeout(relaunch, 300);
+    sendShareStatus();
+    return shareState();
+  });
+  ipcMain.handle('share:newCode', () => { shareAlert = ''; shareHost?.newCode(); sendShareStatus(); return shareState(); });
+  ipcMain.handle('share:removeClient', (_e, id) => { shareHost?.removeClient(id); return shareState(); });
+  ipcMain.handle('share:test', (_e, address) => share.hello(address));
+  let pairing = false;
+  ipcMain.handle('share:connect', async (e, { invite, address, code }) => {
+    if (shareConfig.get().mode === 'host') throw new Error('이 PC는 본점입니다. 본점 공유를 끄고 연결해 주세요.');
+    if (pairing) throw new Error('이미 연결을 시도하는 중입니다.');
+    // 초대키 하나(주소 + 코드), 또는 주소와 코드를 따로
+    if (invite) ({ address, code } = share.parseInvite(invite));
+    pairing = true;
+    let r;
+    try {
+      r = await share.pair(address, code, require('os').hostname(), {
+        // 본점에서 허용을 누르는 동안 이 PC 화면에 확인 번호를 보여 준다
+        onDigits: (info) => { try { e.sender.send('share:pairing', info); } catch { /* 창 닫힘 */ } },
+      });
+    } finally { pairing = false; }
+    // 이 PC의 원래 데이터는 그대로 두고, 혹시 몰라 한 부 백업해 둔다
+    try {
+      if (store.names().some((n) => store.table(n).length)) {
+        const day = new Date().toISOString().replace(/[:.]/g, '-');
+        fs.writeFileSync(path.join(backupDir, `지점연결전_${day}.json`), backupJson());
+      }
+    } catch { /* 백업 실패해도 연결은 한다 */ }
+    shareConfig.set({ mode: 'client', client: r });
+    setTimeout(relaunch, 600);
+    return { ok: true, hostName: r.hostName, hostVersion: r.hostVersion };
+  });
+}
 
 function registerIpc() {
   // 저장소: 예전 Base44 entities API 와 같은 모양
-  ipcMain.handle('db', (_e, method, entity, ...args) => {
-    const allowed = ['filter', 'list', 'get', 'create', 'bulkCreate', 'update', 'delete', 'deleteMany', 'aggregate'];
-    if (!allowed.includes(method)) throw new Error('지원하지 않는 기능: ' + method);
-    const result = store[method](entity, ...args);
-    // 다른 창(본 창 ↔ 빠른 매입 위젯)에 바뀐 표를 알린다
-    if (WRITES.has(method)) for (const w of BrowserWindow.getAllWindows()) if (w.webContents !== _e.sender && !w.isDestroyed()) w.webContents.send('db:changed', { entity, method });
+  ipcMain.handle('db', async (_e, method, entity, ...args) => {
+    if (!DB_METHODS.includes(method) || !share.ENTITY_RE.test(String(entity || ''))) throw new Error('지원하지 않는 기능: ' + method);
+    args = stamp(entity, method, args);
+    const result = isClient() ? await shareClient.call('/api/db', { method, entity, args }) : store[method](entity, ...args);
+    if (WRITES.has(method)) {
+      // 다른 창(본 창 ↔ 빠른 매입 위젯)에 바뀐 표를 알린다
+      notifyWindows({ entity, method }, _e.sender);
+      // 본점이면 지점 PC들에도 알린다
+      shareHost?.broadcast({ type: 'db', entity, method, from: 'host' });
+    }
     return result;
   });
-  ipcMain.handle('db:names', () => store.names());
-  ipcMain.handle('db:count', () => Object.fromEntries(store.names().map((n) => [n, store.table(n).length])));
+  ipcMain.handle('profile:get', () => profile);
+  ipcMain.handle('profile:set', (_e, { nickname, color } = {}) => {
+    profile = { ...profile, nickname: String(nickname || '').trim().slice(0, 12), color: /^#[0-9a-fA-F]{6}$/.test(String(color || '')) ? color : '' };
+    saveProfile();
+    return profile;
+  });
+  ipcMain.handle('db:names', () => (isClient() ? shareClient.call('/api/names') : store.names()));
+  ipcMain.handle('db:count', () => (isClient() ? shareClient.call('/api/count') : countAll()));
 
   // 서버 기능(엑셀 양식 만들기 등)
-  ipcMain.handle('fn', async (_e, name, body) => functions.run(name, body || {}, { store, templates }));
+  ipcMain.handle('fn', async (_e, name, body) => runFn(name, body || {}));
 
-  // 회사 엑셀 양식(이 PC에만 저장)
-  ipcMain.handle('templates:info', () => templates.info());
+  // 회사 엑셀 양식(본점 PC에 저장. 지점은 본점의 양식을 쓴다)
+  ipcMain.handle('templates:info', () => (isClient() ? shareClient.call('/api/templates/info') : templates.info()));
   ipcMain.handle('templates:set', async (_e, key) => {
     const r = await dialog.showOpenDialog(win, { title: `${templates.KINDS[key]?.label || '양식'} 파일 고르기`, filters: [{ name: '엑셀', extensions: ['xlsx'] }], properties: ['openFile'] });
     if (r.canceled || !r.filePaths[0]) return { canceled: true };
-    templates.save(key, fs.readFileSync(r.filePaths[0]));
+    const bytes = fs.readFileSync(r.filePaths[0]);
+    if (isClient()) return shareClient.call('/api/templates/save', { key, base64: bytes.toString('base64') });
+    templates.save(key, bytes);
     return templates.info();
   });
-  ipcMain.handle('templates:remove', (_e, key) => { templates.remove(key); return templates.info(); });
+  ipcMain.handle('templates:remove', (_e, key) => {
+    if (isClient()) return shareClient.call('/api/templates/remove', { key });
+    templates.remove(key); return templates.info();
+  });
 
-  // 사진 올리기: PC 폴더에 저장하고 tmfile:// 주소를 돌려준다
+  // 사진 올리기: PC 폴더에 저장하고 tmfile:// 주소를 돌려준다(지점이면 본점 PC에 저장)
   ipcMain.handle('upload', (_e, { name, type, bytes }) => {
-    const buf = Buffer.from(bytes);
-    const fileName = fileNameFor(`${Date.now()}-${Math.random()}-${name || 'file'}`, type);
-    fs.writeFileSync(path.join(filesDir, fileName), buf);
-    return { file_url: FILE_SCHEME + fileName };
+    if (isClient()) return shareClient.call('/api/upload', { name, type, base64: Buffer.from(bytes).toString('base64') }, { timeout: 120000 });
+    return saveUpload({ name, type, bytes: Buffer.from(bytes) });
   });
 
   // 데이터 가져오기(예전 거래 관리자 "전체 내보내기" 파일 또는 백업 파일)
   ipcMain.handle('import', async (e, opts = {}) => {
+    if (isClient()) throw new Error('지점 PC에서는 데이터를 가져올 수 없습니다. 본점 PC에서 해 주세요.');
     let file = opts.path;
     if (!file) {
       const r = await dialog.showOpenDialog(win, { title: '가져올 파일 고르기', filters: [{ name: '거래 관리자 데이터', extensions: ['json'] }], properties: ['openFile'] });
@@ -119,8 +318,9 @@ function registerIpc() {
     const day = new Date().toISOString().slice(0, 10);
     const r = await dialog.showSaveDialog(win, { title: '백업 파일 저장', defaultPath: `거래관리자_백업_${day}.json`, filters: [{ name: 'JSON', extensions: ['json'] }] });
     if (r.canceled || !r.filePath) return { canceled: true };
-    store.flush();
-    fs.writeFileSync(r.filePath, JSON.stringify({ ...buildBackup({ store, filesDir, settings }), templates: templates.toBackup() }));
+    // 지점이면 본점의 데이터(사진 포함)를 받아 이 PC에 저장한다
+    if (isClient()) { fs.writeFileSync(r.filePath, await shareClient.raw('/api/backup', { settings })); return { path: r.filePath }; }
+    fs.writeFileSync(r.filePath, backupJson(settings));
     return { path: r.filePath };
   });
 
@@ -158,7 +358,7 @@ function registerIpc() {
     lastLedgerDir = folder;
     const files = [], empty = [];
     for (const date of days) {
-      const data = await functions.run('purchaseLedgerExport', { mode: 'date', date, colorInk, showUnitPrice }, { store, templates });
+      const data = await runFn('purchaseLedgerExport', { mode: 'date', date, colorInk, showUnitPrice });
       if (data?.empty || !data?.base64) { empty.push(date); continue; }
       const target = single || uniquePath(path.join(folder, data.filename || `매입내역_${date}.xlsx`));
       fs.writeFileSync(target, Buffer.from(data.base64, 'base64'));
@@ -178,7 +378,7 @@ function registerIpc() {
     for (const f of fs.readdirSync(dir)) { try { const p = path.join(dir, f); if (Date.now() - fs.statSync(p).mtimeMs > 86400000) fs.rmSync(p, { force: true }); } catch { /* 사용 중 */ } }
     const files = [], empty = [];
     for (const date of days) {
-      const data = await functions.run('purchaseLedgerExport', { mode: 'date', date, colorInk, showUnitPrice }, { store, templates });
+      const data = await runFn('purchaseLedgerExport', { mode: 'date', date, colorInk, showUnitPrice });
       if (data?.empty || !data?.base64) { empty.push(date); continue; }
       const target = path.join(dir, `매입내역_${date}_${Date.now()}.xlsx`);
       fs.writeFileSync(target, Buffer.from(data.base64, 'base64'));
@@ -260,26 +460,42 @@ app.on('second-instance', (_e, argv) => { if (argv.includes('--widget')) widgetH
 app.whenReady().then(() => {
   paths();
   store = new Store(dataDir);
+  loadProfile();
+  shareConfig = share.createConfig(path.join(app.getPath('userData'), 'share.json'), shareSecret);
   protocol.handle('tmfile', (req) => {
     const name = decodeURIComponent(new URL(req.url).pathname.replace(/^\/+/, ''));
     if (!/^[A-Za-z0-9._-]+$/.test(name)) return new Response('bad', { status: 400 });
+    // 지점이면 사진은 본점에서 받아 온다
+    if (isClient()) return shareClient.fileResponse(name);
     return net.fetch(pathToFileURL(path.join(filesDir, name)).toString());
   });
   registerIpc();
-  // 매입 받기 함: PhotoDrop 같은 다른 프로그램이 놓고 간 매입 요청을 받아 넣는다(덮어쓰기·중복 없음)
-  createInbox({
-    store,
-    dir: path.join(app.getPath('userData'), 'inbox'),
-    onChanged: () => {
-      for (const w of BrowserWindow.getAllWindows()) {
-        if (w.isDestroyed()) continue;
-        w.webContents.send('db:changed', { entity: 'PurchaseItem', method: 'create' });
-        w.webContents.send('db:changed', { entity: 'Vendor', method: 'create' });
-        w.webContents.send('db:changed', { entity: 'PartNickname', method: 'update' });
-      }
-    },
-    log: (what, e) => console.error(what, e),
-  }).start();
+  registerShareIpc();
+  if (isClient()) {
+    shareClient = share.createClient({
+      config: shareConfig,
+      // 다른 PC(또는 본점)에서 저장하면 이 PC 화면들을 다시 불러온다. 내가 저장한 것은 이미 알렸다
+      onEvent: (ev) => { if (ev.type === 'db' && ev.from !== shareConfig.get().client?.id) notifyWindows({ entity: ev.entity, method: ev.method, remote: true }); },
+      onStatus: () => sendShareStatus(),
+    });
+    shareClient.start();
+  } else {
+    if (shareConfig.get().mode === 'host') startShareHost();
+    // 매입 받기 함: PhotoDrop 같은 다른 프로그램이 놓고 간 매입 요청을 받아 넣는다(덮어쓰기·중복 없음).
+    // 지점 PC에서는 쓰지 않는다(본점 PC에 놓아야 한다).
+    createInbox({
+      store,
+      dir: path.join(app.getPath('userData'), 'inbox'),
+      // 매입·거래처·부품 닉네임이 바뀔 수 있다: 이 PC 화면과 (사업장 공유 중이면) 다른 PC에 모두 알린다
+      onChanged: () => {
+        for (const [entity, method] of [['PurchaseItem', 'create'], ['Vendor', 'create'], ['PartNickname', 'update']]) {
+          notifyWindows({ entity, method });
+          shareHost?.broadcast({ type: 'db', entity, method, from: 'host' });
+        }
+      },
+      log: (what, e) => console.error(what, e),
+    }).start();
+  }
   Menu.setApplicationMenu(null);
   widgetHost = createWidgetHost({
     preload: path.join(__dirname, 'preload.cjs'),
@@ -301,6 +517,6 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => { quitting = true; if (store) store.flush(); autoBackup(); });
-app.on('will-quit', () => widgetHost?.dispose());
+app.on('will-quit', () => { widgetHost?.dispose(); shareHost?.stop(); shareClient?.stop(); });
 // 트레이에 남기기가 켜져 있으면 창을 다 닫아도 끝내지 않는다(트레이 → 끝내기로 끝낸다)
 app.on('window-all-closed', () => { if (!widgetHost?.keepInTray) app.quit(); });
