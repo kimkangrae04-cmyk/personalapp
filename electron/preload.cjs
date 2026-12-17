@@ -51,5 +51,9 @@ contextBridge.exposeInMainWorld('tmLocal', {
     onStatus: (cb) => { const h = (_e, s) => cb(s); ipcRenderer.on('share:status', h); return () => ipcRenderer.removeListener('share:status', h); },
     onPairing: (cb) => { const h = (_e, info) => cb(info); ipcRenderer.on('share:pairing', h); return () => ipcRenderer.removeListener('share:pairing', h); },
   },
+  profile: {
+    get: () => ipcRenderer.invoke('profile:get'),
+    set: (p) => ipcRenderer.invoke('profile:set', p),
+  },
   onImportProgress: (cb) => { const h = (_e, text) => cb(text); ipcRenderer.on('import:progress', h); return () => ipcRenderer.removeListener('import:progress', h); },
 });

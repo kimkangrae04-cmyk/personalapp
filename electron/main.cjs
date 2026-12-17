@@ -68,6 +68,24 @@ async function fetchBytes(url) {
 const WRITES = new Set(['create', 'bulkCreate', 'update', 'delete', 'deleteMany']);
 const DB_METHODS = ['filter', 'list', 'get', 'create', 'bulkCreate', 'update', 'delete', 'deleteMany', 'aggregate'];
 
+// ── 이 PC 사용자(닉네임) ── 매입·반품을 새로 적을 때 누가 적었는지 붙인다
+const STAMPED = new Set(['PurchaseItem', 'ReturnItem']);
+let profile = null;
+function profileFile() { return path.join(app.getPath('userData'), 'profile.json'); }
+function loadProfile() {
+  try { profile = JSON.parse(fs.readFileSync(profileFile(), 'utf8')); } catch { profile = null; }
+  if (!profile?.id) { profile = { id: require('crypto').randomBytes(8).toString('hex'), nickname: '', color: '' }; saveProfile(); }
+  return profile;
+}
+function saveProfile() { try { fs.writeFileSync(profileFile(), JSON.stringify(profile, null, 2)); } catch { /* 무시 */ } }
+function stamp(entity, method, args) {
+  if (!STAMPED.has(entity) || !profile) return args;
+  const add = (r) => (r && typeof r === 'object' && !r.entered_by ? { ...r, entered_by: profile.id, entered_by_name: profile.nickname || '', entered_by_color: profile.color || '' } : r);
+  if (method === 'create') return [add(args[0]), ...args.slice(1)];
+  if (method === 'bulkCreate' && Array.isArray(args[0])) return [args[0].map(add), ...args.slice(1)];
+  return args;
+}
+
 function notifyWindows(info, except) {
   for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && w.webContents !== except) w.webContents.send('db:changed', info);
 }
@@ -231,6 +249,7 @@ function registerIpc() {
   // 저장소: 예전 Base44 entities API 와 같은 모양
   ipcMain.handle('db', async (_e, method, entity, ...args) => {
     if (!DB_METHODS.includes(method) || !share.ENTITY_RE.test(String(entity || ''))) throw new Error('지원하지 않는 기능: ' + method);
+    args = stamp(entity, method, args);
     const result = isClient() ? await shareClient.call('/api/db', { method, entity, args }) : store[method](entity, ...args);
     if (WRITES.has(method)) {
       // 다른 창(본 창 ↔ 빠른 매입 위젯)에 바뀐 표를 알린다
@@ -239,6 +258,12 @@ function registerIpc() {
       shareHost?.broadcast({ type: 'db', entity, method, from: 'host' });
     }
     return result;
+  });
+  ipcMain.handle('profile:get', () => profile);
+  ipcMain.handle('profile:set', (_e, { nickname, color } = {}) => {
+    profile = { ...profile, nickname: String(nickname || '').trim().slice(0, 12), color: /^#[0-9a-fA-F]{6}$/.test(String(color || '')) ? color : '' };
+    saveProfile();
+    return profile;
   });
   ipcMain.handle('db:names', () => (isClient() ? shareClient.call('/api/names') : store.names()));
   ipcMain.handle('db:count', () => (isClient() ? shareClient.call('/api/count') : countAll()));
@@ -435,6 +460,7 @@ app.on('second-instance', (_e, argv) => { if (argv.includes('--widget')) widgetH
 app.whenReady().then(() => {
   paths();
   store = new Store(dataDir);
+  loadProfile();
   shareConfig = share.createConfig(path.join(app.getPath('userData'), 'share.json'), shareSecret);
   protocol.handle('tmfile', (req) => {
     const name = decodeURIComponent(new URL(req.url).pathname.replace(/^\/+/, ''));

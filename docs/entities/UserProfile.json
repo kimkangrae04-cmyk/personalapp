@@ -1,0 +1,10 @@
+{
+  "name": "UserProfile",
+  "type": "object",
+  "properties": {
+    "profile_id": { "type": "string", "description": "PC마다 하나인 사용자 ID(매입·반품의 entered_by와 같다)" },
+    "nickname": { "type": "string", "description": "닉네임" },
+    "color": { "type": "string", "description": "닉네임 색(#RRGGBB)" }
+  },
+  "required": ["profile_id"]
+}

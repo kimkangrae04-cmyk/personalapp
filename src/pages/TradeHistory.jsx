@@ -3,6 +3,7 @@ import { isPlanned } from '@/lib/purchase-status';
 import { useVat } from '@/hooks/use-vat';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import NickBadge from '@/components/NickBadge';
 import { useQuery } from '@tanstack/react-query';
 import PartDetailModal from '@/components/PartDetailModal';
 import { usePartOems, withOem } from '@/lib/part-oem';
@@ -102,7 +103,7 @@ export default function TradeHistory({ mode }) {
       {!filtered.length ? <p className="rounded-xl border border-dashed bg-white p-10 text-center text-sm text-[#6B7684]">{records.length?'검색 조건에 맞는 거래가 없습니다.':'등록된 거래 내역이 없습니다.'}</p> :
       <div className="overflow-x-auto rounded-xl border bg-white"><table className="w-full min-w-[1100px] text-sm"><thead className="bg-[#FAFBFC]"><tr>{[kind==='return'?'반품일':'매입일','거래처','품번','제조사','제품명','수량',kind==='return'?'반품 단가':'매입 단가','금액','비고'].map(t=><th key={t} className="px-4 py-3 text-left font-medium">{t}</th>)}</tr></thead>
         <tbody>{filtered.slice((current-1)*50,current*50).map(item=><tr key={item.id} className={'border-t align-top '+stripe(item.part_key || partKey(item))}>
-          <td className="whitespace-nowrap px-4 py-3"><Link to={kind==='return'?'/returns?date='+item.return_date:'/history/'+item.purchase_date} className="text-[#13406E] underline">{item.purchase_date}</Link></td>
+          <td className="whitespace-nowrap px-4 py-3"><Link to={kind==='return'?'/returns?date='+item.return_date:'/history/'+item.purchase_date} className="text-[#13406E] underline">{item.purchase_date}</Link><NickBadge item={item} className="ml-1.5 align-middle" /></td>
           <td className="px-4 py-3"><Link to={'/vendors/history?name='+encodeURIComponent(item.vendor_name)} className="text-[#13406E] underline">{item.vendor_name}</Link></td>
           <td className="px-4 py-3"><button type="button" onClick={()=>openPart(item)} title="부품 상세 보기" className="text-left text-[#13406E] underline">{item.part_no || '품번 없음'}</button><OemLine item={item} /><NicknameLineByKey partKey={partKey(item)} className="mt-0.5" /><PartFlagIconsByKey partKey={item.part_key || partKey(item)} className="mt-1 flex" /></td><td className="px-4 py-3">{item.manufacturer || '-'}</td>
           <td className="px-4 py-3"><button type="button" onClick={()=>openPart(item)} title="부품 상세 보기" className="text-left text-[#13406E] underline">{item.product_name || '-'}</button>{kind==='purchase' && <span className={isPlanned(item)?'mt-1 block text-xs text-amber-800':'mt-1 block text-xs text-green-700'}>{isPlanned(item)?'매입 예정 · 미확인':'매입 완료'}</span>}</td><td className="px-4 py-3 text-right">{num(item.quantity)}</td><td className="px-4 py-3 text-right">{won(item.unit_price)}</td><td className="px-4 py-3 text-right">{won(lineAmount(item))}</td><td className="max-w-[200px] whitespace-pre-wrap break-words px-4 py-3">{item.memo}</td>

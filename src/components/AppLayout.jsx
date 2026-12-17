@@ -11,6 +11,7 @@ import NameConflictHost from '@/components/NameConflictHost';
 import { useCart } from '@/lib/cart';
 import { UpdateBanner, UpdateButton } from '@/components/AppUpdate';
 import ShareBanner from '@/components/ShareBanner';
+import { ensureMyProfileRecord, useMyProfile } from '@/lib/user-profile';
 import { openWidget, useWidgetState } from '@/components/WidgetSettings';
 
 // 메뉴는 성격별로 묶어 둘째 줄에 둔다(묶음 사이에 가는 구분선)
@@ -35,6 +36,11 @@ export default function AppLayout() {
     const offNav = local?.onNavigate?.((route) => { if (!route) return; setOutside(false); if (window.location.hash === '#' + route) reloadApp(); else navigate(route); });
     return () => { offDb?.(); offNav?.(); };
   }, [navigate]);
+
+  // 닉네임: 아직 없으면 정하자고 알리고, 있으면 함께 쓰는 표에 올려 둔다
+  const { data: me } = useMyProfile();
+  const [nickLater, setNickLater] = useState(() => { try { return localStorage.getItem('tm-nick-later') === '1'; } catch { return false; } });
+  useEffect(() => { ensureMyProfileRecord().catch(() => {}); }, [me?.nickname, me?.color]);
 
   const isActive = (path) =>
     path === '/' ? pathname === '/' : path === '/returns' ? pathname === '/returns' : pathname.startsWith(path);
@@ -90,6 +96,7 @@ export default function AppLayout() {
         </nav>
       </header>
       <ShareBanner />
+      {me && !me.nickname && !nickLater && pathname !== '/settings' && <div role="status" className="border-b border-[#DCE4EE] bg-[#F3F8FD]"><div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-5 py-2 text-[13px] text-[#13406E]"><span>닉네임을 정하면 매입 기록에 누가 입력했는지 색깔 이름표로 표시됩니다.</span><Link to="/settings" className="rounded-lg bg-[#13406E] px-3 py-1 text-[12.5px] font-medium text-white">닉네임 정하기</Link><button type="button" onClick={() => { setNickLater(true); try { localStorage.setItem('tm-nick-later', '1'); } catch { /* 무시 */ } }} className="ml-auto text-[12px] text-[#6B7684]">나중에</button></div></div>}
       <UpdateBanner />
       {outside && <div role="status" className="border-b border-[#DCE4EE] bg-[#EEF3F9]"><div className="mx-auto flex max-w-5xl items-center gap-3 px-5 py-2 text-[13px] text-[#13406E]"><span>{outside === 'remote' ? '다른 PC에서 기록이 바뀌었습니다.' : '빠른 매입에서 기록이 바뀌었습니다.'}</span><button type="button" onClick={reloadApp} className="rounded-lg bg-[#13406E] px-3 py-1 text-[12.5px] font-medium text-white">새로고침</button><button type="button" onClick={() => setOutside(false)} className="ml-auto text-[12px] text-[#6B7684]">닫기</button></div></div>}
       <main className="mx-auto max-w-5xl px-5 py-7 pb-20">
