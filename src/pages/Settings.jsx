@@ -61,7 +61,7 @@ export default function Settings() {
     <DataManager />
     <FormTemplates />
     <UpdatePanel />
-    <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-white p-6"><div><h2 className="font-semibold">부품 분류</h2><p className="mt-1 text-sm text-[#6B7684]">부품 종류(볼트·너트…)와 장착 부위(엔진·휠…) 목록, 자동 제안 키워드를 관리합니다.</p></div><button type="button" onClick={()=>setFacetOpen(true)} className="rounded-xl border border-[#13406E] px-4 py-2 text-sm text-[#13406E]">분류 관리</button></section>
+    <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-white p-6"><div><h2 className="font-semibold">부품 분류</h2><p className="mt-1 text-sm text-[#6B7684]">부품 종류(볼트·너트…)와 장착 부위(엔진·휠…) 목록, 현장 주의 묶음(실무자 모드에서 보이는 주의사항), 자동 제안 키워드를 관리합니다.</p></div><button type="button" onClick={()=>setFacetOpen(true)} className="rounded-xl border border-[#13406E] px-4 py-2 text-sm text-[#13406E]">분류 관리</button></section>
     {facetOpen && <FacetManagerModal onClose={()=>setFacetOpen(false)} />}
   </div>;
 }

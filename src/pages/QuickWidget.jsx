@@ -2,8 +2,9 @@
 //  · 노트: 거래처·품번·수량·단가를 빠르게 적어 두고, 골라서 매입 반영
 //  · 예정 확인: 매입 예정 품목을 한 번에 매입 확인
 //  · 양식 뽑기: 날짜를 골라 일별 매입 양식(매입 내역 엑셀)을 저장
+//  · 주의(실무자 모드를 켰을 때): 현장 주의 묶음 모아 보기. 노트에 품번을 치면 주의 카드가 뜬다
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, Check, CheckCircle2, ExternalLink, FileSpreadsheet, FolderOpen, Loader2, Pencil, Pin, PinOff, Plus, Printer, Trash2, X } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Check, CheckCircle2, ExternalLink, FileSpreadsheet, FolderOpen, Loader2, Pencil, Pin, PinOff, Plus, Printer, Trash2, X } from 'lucide-react';
 import { local } from '@/api/base44Client';
 import PartAutocomplete from '@/components/PartAutocomplete';
 import { candidatePatch } from '@/lib/catalog';
@@ -19,6 +20,10 @@ import { addNote, confirmPlanned, deleteNote, emptyNote, listNotes, listPlanned,
 import { cn } from '@/lib/utils';
 import { UpdateButton } from '@/components/AppUpdate';
 import StockTab from '@/components/widget/StockTab';
+import CautionTab from '@/components/widget/CautionTab';
+import CautionCard from '@/components/widget/CautionCard';
+import { groupsForPart, readPractitioner, savePractitioner, useCautionGroups } from '@/lib/caution-groups';
+import { partKey } from '@/lib/parts';
 
 const field = 'h-9 w-full min-w-0 rounded-lg border border-[#DDE1E7] bg-white px-2.5 text-[13px] outline-none transition placeholder:text-[#A6AEB9] focus:border-[#13406E] focus:ring-2 focus:ring-[#13406E]/10';
 const drag = { WebkitAppRegion: 'drag' };
@@ -35,6 +40,16 @@ export default function QuickWidget() {
   const [pinned, setPinned] = useState(true);
   const [shortcut, setShortcut] = useState('');
   const [tick, setTick] = useState(0); // 다른 창에서 기록이 바뀌면 다시 불러온다
+  // 실무자 모드: 이 PC에서만 켜고 끈다
+  const [practitioner, setPractitioner] = useState(readPractitioner);
+  const cautionCount = useCautionGroups().length;
+  useEffect(() => {
+    const sync = () => setPractitioner(readPractitioner());
+    window.addEventListener('tm-practitioner-change', sync);
+    window.addEventListener('storage', sync);
+    return () => { window.removeEventListener('tm-practitioner-change', sync); window.removeEventListener('storage', sync); };
+  }, []);
+  const togglePractitioner = () => { const next = !practitioner; savePractitioner(next); setPractitioner(next); if (!next && tab === 'caution') setTab('notes'); };
 
   useEffect(() => {
     document.title = '빠른 매입';
@@ -49,14 +64,19 @@ export default function QuickWidget() {
 
   const togglePin = async () => setPinned(Boolean(await local?.widget?.pin(!pinned)));
 
-  const TABS = [['notes', '노트'], ['stock', '상비 재고'], ['planned', '예정 확인'], ['ledger', '양식 뽑기']];
+  const TABS = [['notes', '노트'], ['stock', '상비 재고'], ['planned', '예정 확인'], ['ledger', '양식 뽑기'], ...(practitioner ? [['caution', '주의']] : [])];
   return <div className="flex h-screen flex-col overflow-hidden bg-[#F5F6F8] text-[#16202A]">
     <ShareBanner compact />
     <header style={drag} className="flex h-11 shrink-0 select-none items-center gap-2 border-b border-[#E6E8EC] bg-white pl-3 pr-1.5">
       <span className="flex h-6 w-6 items-center justify-center rounded-[7px] bg-[#13406E] text-white"><FileSpreadsheet className="h-3.5 w-3.5" /></span>
-      <span className="text-[13.5px] font-semibold tracking-[-0.01em]">빠른 매입</span>
-      {shortcut && <span className="rounded-md bg-[#F1F3F6] px-1.5 py-0.5 text-[10.5px] text-[#6B7684]">{shortcut}</span>}
-      <div style={noDrag} className="ml-auto flex items-center">
+      <span className="whitespace-nowrap text-[13.5px] font-semibold tracking-[-0.01em]">빠른 매입</span>
+      {shortcut && <span className="min-w-0 truncate rounded-md bg-[#F1F3F6] px-1.5 py-0.5 text-[10.5px] text-[#6B7684]">{shortcut}</span>}
+      <div style={noDrag} className="ml-auto flex items-center gap-0.5">
+        <button type="button" role="switch" aria-checked={practitioner} onClick={togglePractitioner} title="실무자 모드: 품번을 치면 현장 조달 주의사항을 보여 줍니다 (이 PC에서만)"
+          className={cn('mr-0.5 flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border pl-1.5 pr-1 text-[11.5px] font-semibold transition', practitioner ? 'border-[#E7B44F] bg-[#FFF4DB] text-[#7A4B00]' : 'border-[#DDE1E7] bg-white text-[#5F6873] hover:border-[#C9CFD6]')}>
+          <AlertTriangle className="h-3.5 w-3.5" />실무자
+          <span className={cn('relative inline-block h-[15px] w-[26px] rounded-full transition', practitioner ? 'bg-[#C98A12]' : 'bg-[#C9CFD6]')}><span className={cn('absolute top-[2px] h-[11px] w-[11px] rounded-full bg-white transition-all', practitioner ? 'left-[13px]' : 'left-[2px]')} /></span>
+        </button>
         <UpdateButton compact />
         <button type="button" onClick={togglePin} title={pinned ? '항상 위 고정 끄기' : '항상 위에 고정'} aria-label={pinned ? '항상 위 고정 끄기' : '항상 위에 고정'} className={cn('rounded-lg p-1.5 hover:bg-[#EEF3F9]', pinned ? 'text-[#13406E]' : 'text-[#98A1AC]')}>{pinned ? <Pin className="h-4 w-4" /> : <PinOff className="h-4 w-4" />}</button>
         <button type="button" onClick={() => local?.showMain('')} title="거래 관리자 열기" aria-label="거래 관리자 열기" className="rounded-lg p-1.5 text-[#13406E] hover:bg-[#EEF3F9]"><ExternalLink className="h-4 w-4" /></button>
@@ -65,10 +85,11 @@ export default function QuickWidget() {
     </header>
     <nav className="flex shrink-0 gap-1 border-b border-[#E6E8EC] bg-white px-2 pb-2 pt-1" role="tablist">
       {TABS.map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-        className={cn('flex-1 rounded-lg py-1.5 text-[12.5px] font-medium transition', tab === key ? 'bg-[#EEF3F9] text-[#13406E]' : 'text-[#69737F] hover:bg-[#F3F4F6]')}>{label}</button>)}
+        className={cn('flex-1 rounded-lg py-1.5 text-[12.5px] font-medium transition', key === 'caution' ? (tab === key ? 'bg-[#FFF1CF] text-[#7A4B00]' : 'text-[#7A4B00] hover:bg-[#FFF8E6]') : tab === key ? 'bg-[#EEF3F9] text-[#13406E]' : 'text-[#69737F] hover:bg-[#F3F4F6]')}>{label}{key === 'caution' && cautionCount > 0 && <span className="ml-1 rounded-full bg-[#FFE7B3] px-1.5 text-[10.5px]">{cautionCount}</span>}</button>)}
     </nav>
     <div className="relative min-h-0 flex-1">
-      {tab === 'notes' && <NotesTab tick={tick} />}
+      {tab === 'notes' && <NotesTab tick={tick} practitioner={practitioner} />}
+      {tab === 'caution' && practitioner && <CautionTab />}
       {tab === 'stock' && <StockTab tick={tick} onNoted={() => setTab('notes')} />}
       {tab === 'planned' && <PlannedTab tick={tick} />}
       {tab === 'ledger' && <LedgerTab tick={tick} />}
@@ -77,7 +98,7 @@ export default function QuickWidget() {
 }
 
 // ───────────────────────── 노트 ─────────────────────────
-function NotesTab({ tick }) {
+function NotesTab({ tick, practitioner }) {
   const [vendors, setVendors] = useState([]); // [{ id, name, no }] 위젯 전용 거래처 번호
   const [vno, setVno] = useState(''); // 거래처 번호 칸
   const [manage, setManage] = useState(false);
@@ -90,6 +111,15 @@ function NotesTab({ tick }) {
   const [error, setError] = useState('');
   const [done, setDone] = useState(null);
   const partRef = useRef(null);
+  // 실무자 모드: 치는 품번이 현장 주의 묶음에 있으면 주의 카드를 띄운다
+  const cautionGroups = useCautionGroups();
+  const cautions = useMemo(() => (practitioner && (draft.part_no || '').trim()
+    ? groupsForPart(cautionGroups, { key: draft.manufacturer ? partKey(draft) : '', part_no: draft.part_no }) : []), [practitioner, cautionGroups, draft.part_no, draft.manufacturer]);
+  const [checked, setChecked] = useState({});
+  const cautionIds = cautions.map((g) => g.id).join(',');
+  useEffect(() => { setChecked({}); }, [cautionIds, draft.part_no]);
+  const toggleCheck = (gid, i) => setChecked((c) => { const x = new Set(c[gid] || []); if (x.has(i)) x.delete(i); else x.add(i); return { ...c, [gid]: x }; });
+  const cautionUnchecked = cautions.some((g) => g.checks.length && !g.checks.every((_, i) => checked[g.id]?.has(i)));
 
   const load = useCallback(async () => {
     try {
@@ -114,9 +144,11 @@ function NotesTab({ tick }) {
     if (vno.trim() && !draft.vendor_name) { setError(`${vno}번 거래처가 없습니다. 번호표를 확인해 주세요.`); return; }
     if (!noteHasContent(draft)) { setError('품번이나 제품명(또는 메모)을 적어 주세요.'); return; }
     setBusy('save');
+    // 실무자 모드에서 주의 확인을 다 체크하지 않았으면 노트에 '주의 미확인' 표시만 붙인다(적는 건 막지 않는다)
+    const note = cautions.length ? { ...draft, caution_unchecked: cautionUnchecked, caution_groups: cautions.map((g) => g.name) } : draft;
     try {
-      if (editing) await updateNote(editing, draft);
-      else { const row = await addNote(draft); setSelected((s) => new Set([...s, row.id])); }
+      if (editing) await updateNote(editing, note);
+      else { const row = await addNote(note); setSelected((s) => new Set([...s, row.id])); }
       setDraft(emptyNote(draft.vendor_name)); setEditing(null);
       await load(); focusPart();
     } catch (err) { setError(friendlyError(err) || '노트를 저장하지 못했습니다.'); }
@@ -170,6 +202,7 @@ function NotesTab({ tick }) {
           <PartAutocomplete value={draft.product_name} field="product_name" vendor={draft.vendor_name} onChange={(v) => set({ product_name: v })}
             onSelect={(c) => { const p = candidatePatch(c); setDraft((d) => ({ ...d, ...p, quantity: d.quantity || '1', unit_price: d.unit_price || p.unit_price, memo: d.memo })); focusQty(); }} placeholder="제품명" className={field} compact />
         </div>
+        {cautions.length > 0 && <CautionCard groups={cautions} selfNo={draft.part_no} checked={checked} onCheck={toggleCheck} />}
         {draft.manufacturer && <p className="-mt-0.5 px-0.5 text-[11.5px] text-[#6B7684]">제조사 <b className="font-medium text-[#3F4954]">{draft.manufacturer}</b>{draft.oem_part_no && <> · OEM {draft.oem_part_no}</>}</p>}
         <div className="grid grid-cols-[64px_1fr] gap-2">
           <input aria-label="수량" inputMode="decimal" value={draft.quantity} onChange={(e) => set({ quantity: e.target.value.replace(/[^\d.]/g, '') })} placeholder="수량" className={field + ' text-center tabular-nums'} />
@@ -205,6 +238,7 @@ function NotesTab({ tick }) {
                     <p className="text-[11.5px] tabular-nums text-[#6B7684]">{n.quantity || 0}개 × {won(n.unit_price)} = <b className="font-medium text-[#16202A]">{won(noteAmount(n))}</b></p>
                     {n.memo && <p className="truncate text-[11.5px] text-[#8A93A0]">{n.memo}</p>}
                     {problems.length > 0 && <p className="mt-0.5 text-[11px] text-[#B23B2E]">채울 칸: {problems.join(', ')}</p>}
+                    {n.caution_unchecked && <p className="mt-0.5"><span title={(n.caution_groups || []).join(', ')} className="inline-flex items-center gap-1 rounded-full bg-[#FFF1CF] px-2 text-[11px] font-semibold text-[#7A4B00]"><AlertTriangle className="h-3 w-3" />주의 미확인</span></p>}
                   </button>
                   <div className="flex shrink-0 flex-col">
                     <button type="button" onClick={() => edit(n)} aria-label="고치기" className="rounded p-1 text-[#8A93A0] hover:text-[#13406E]"><Pencil className="h-3.5 w-3.5" /></button>

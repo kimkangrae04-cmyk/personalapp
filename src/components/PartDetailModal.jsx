@@ -14,6 +14,7 @@ import PartPhotoInput from '@/components/PartPhotoInput';
 import OemNumbersEditor from '@/components/OemNumbersEditor';
 import { NicknamesEditor } from '@/components/PartNicknames';
 import { PartFlagIconsByKey, PartFlagNotice, PartHazardEditor } from '@/components/PartFlags';
+import CautionNotice from '@/components/CautionNotice';
 import { usePartNicknames } from '@/lib/part-nicknames';
 import PartClassEditor from '@/components/PartClassEditor';
 import PartBasicsEditor from '@/components/PartBasicsEditor';
@@ -125,6 +126,7 @@ export default function PartDetailModal({part,onClose,onPart,onChanged,onRenamed
       </>:<>
         {/* ===== 보기 ===== */}
         <PartFlagNotice partKey={part.key} onNavigate={onClose} />
+        <CautionNotice part={part} />
         <div className="grid gap-4 sm:grid-cols-[200px_1fr]">
           <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl border border-[#E6E8EC] bg-[#F7F8FA]">{photo?<img src={photo} alt={(part.part_no || part.product_name)+' 사진'} className="h-full w-full object-contain p-3" />:<span className="flex flex-col items-center gap-1 text-[12px] text-[#AFB6C0]"><Package className="h-8 w-8" strokeWidth={1.3} />사진 없음</span>}</div>
           <div className="rounded-xl bg-[#F5F7FA] p-4">
