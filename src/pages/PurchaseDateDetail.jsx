@@ -2,8 +2,10 @@ import { friendlyError } from '@/lib/format';
 import PurchaseStatus from '@/components/PurchaseStatus';
 import { useVat } from '@/hooks/use-vat';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, FileSpreadsheet, Loader2, Plus, Trash2, X } from 'lucide-react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Check, FileSpreadsheet, Loader2, Plus, Tag, Trash2, X } from 'lucide-react';
+import QuoteForm from '@/components/QuoteForm';
+import DateQuotes from '@/components/DateQuotes';
 import BlockEditor from '@/components/BlockEditor';
 import VendorGroup from '@/components/PurchaseVendorGroup';
 import { ensureManufacturers } from '@/lib/catalog';
@@ -29,6 +31,8 @@ export default function PurchaseDateDetail() {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [searchParams] = useSearchParams();
+  const [quoting, setQuoting] = useState(() => searchParams.get('quote') === '1'); // 단가 추가(매입하지 않고 물어본 단가)
   const [addBlocks, setAddBlocks] = useState([emptyBlock()]);
   const [saving, setSaving] = useState(false);
   const planned = statusForDate(date) === 'planned';
@@ -178,7 +182,14 @@ export default function PurchaseDateDetail() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setAdding((prev) => !prev)}
+              onClick={() => { setQuoting((prev) => !prev); setAdding(false); }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8DEE6] bg-white px-4 py-2.5 text-[13.5px] font-medium text-[#5C6672] transition hover:border-[#13406E] hover:text-[#13406E]"
+            >
+              {quoting ? <X className="h-4 w-4" /> : <Tag className="h-4 w-4" />} 단가 추가
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAdding((prev) => !prev); setQuoting(false); }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8DEE6] bg-white px-4 py-2.5 text-[13.5px] font-medium text-[#5C6672] transition hover:border-[#13406E] hover:text-[#13406E]"
             >
               {adding ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />} 품목 추가
@@ -196,6 +207,8 @@ export default function PurchaseDateDetail() {
       </div>
 
       {!loading && items.length>0 && <PurchaseStatus items={items} onConfirmed={async()=>{await load();}} onCancelled={async()=>{await load();}} />}
+      {quoting && <QuoteForm date={date} vendors={vendors} onCancel={() => setQuoting(false)} onDone={(n) => { setQuoting(false); toast({ title: '단가를 저장했습니다', description: `${n}건 · 매입 내역에는 들어가지 않고, 더 싼 단가 확인에 쓰입니다.` }); }} />}
+      <DateQuotes date={date} />
       {adding && (
         <div className="space-y-3 rounded-2xl border border-[#DCE4EE] bg-[#F8FAFC] p-4">
           <p className="text-[13px] font-semibold text-[#13406E]">이 매입일에 품목 추가</p>

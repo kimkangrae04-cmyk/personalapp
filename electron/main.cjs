@@ -69,7 +69,7 @@ const WRITES = new Set(['create', 'bulkCreate', 'update', 'delete', 'deleteMany'
 const DB_METHODS = ['filter', 'list', 'get', 'create', 'bulkCreate', 'update', 'delete', 'deleteMany', 'aggregate'];
 
 // ── 이 PC 사용자(닉네임) ── 매입·반품을 새로 적을 때 누가 적었는지 붙인다
-const STAMPED = new Set(['PurchaseItem', 'ReturnItem']);
+const STAMPED = new Set(['PurchaseItem', 'ReturnItem', 'PriceQuote']);
 let profile = null;
 function profileFile() { return path.join(app.getPath('userData'), 'profile.json'); }
 function loadProfile() {

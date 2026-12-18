@@ -2,6 +2,7 @@ import { friendlyError } from '@/lib/format';
 import { useVat } from '@/hooks/use-vat';
 import { isPlanned } from '@/lib/purchase-status';
 import NickBadge from '@/components/NickBadge';
+import QuoteCheaperNote from '@/components/QuoteCheaperNote';
 import { useState } from 'react';
 import { Check, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import VendorBlock from '@/components/VendorBlock';
@@ -79,7 +80,7 @@ export default function PurchaseVendorGroup({ group, onDelete, onUpdate, onAdd, 
                 </td> : <>
                   <td className="px-4 py-3">{item.part_no || '-'}<OemLine item={item} /><PartFlagIconsByKey partKey={partKey(item)} className="mt-1 flex" /></td>
                   <td className="px-4 py-3">{item.manufacturer || '-'}</td>
-                  <td className="px-4 py-3 font-medium">{item.product_name || '-'}<span className="mt-1 flex flex-wrap items-center gap-1.5"><span className={isPlanned(item)?'text-xs font-semibold text-amber-800':'text-xs text-green-700'}>{isPlanned(item)?'매입 예정 · 미확인':'매입 완료'}</span><NickBadge item={item} /></span><NicknameLineByKey partKey={partKey(item)} className="mt-1 font-normal" /><SpecBadges partKey={partKey(item)} max={4} className="mt-1 font-normal" /></td>
+                  <td className="px-4 py-3 font-medium">{item.product_name || '-'}<span className="mt-1 flex flex-wrap items-center gap-1.5"><span className={isPlanned(item)?'text-xs font-semibold text-amber-800':'text-xs text-green-700'}>{isPlanned(item)?'매입 예정 · 미확인':'매입 완료'}</span><NickBadge item={item} /></span><QuoteCheaperNote item={item} /><NicknameLineByKey partKey={partKey(item)} className="mt-1 font-normal" /><SpecBadges partKey={partKey(item)} max={4} className="mt-1 font-normal" /></td>
                   <td className="px-3 py-2 text-right"><QuantityStepper value={item.quantity} label={(item.product_name || item.part_no || '품목') + ' 수량'} onSave={(quantity) => onUpdate(item.id, { quantity }, { quiet: true })} /></td>
                   <td className="px-4 py-3 text-right tabular-nums">{num(item.unit_price)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{won(lineAmount(item))}</td>
