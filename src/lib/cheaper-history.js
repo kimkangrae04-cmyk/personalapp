@@ -2,11 +2,12 @@ import { loadCandidateItems, partKey, skipsMinCompare } from '@/lib/parts';
 import { formItemKey } from '@/lib/item-links';
 import { isPlanned } from '@/lib/purchase-status';
 import { queryClientInstance } from '@/lib/query-client';
+import { fetchQuotes } from '@/lib/price-quotes';
 
 const price = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 
 /**
- * 지금 입력한 단가보다 더 싸게 들여온 기록(매입 완료 기준).
+ * 지금 입력한 단가보다 더 싸게 들여온 기록(매입 완료 기준) + 단가 문의로 받은 제시가(quote: true).
  * 거래처마다 가장 싼 기록 하나씩, 싼 순서로 돌려준다.
  * 역대 최고 매입가의 부가세가 200원 이하인 부품(잘못 넣은 1원·0원 등)은 비교하지 않는다.
  */
@@ -28,7 +29,11 @@ export function cheaperRecords(rows, key, unitPrice) {
 
 /** 저장 전에 확인할 품목들: [{ id, name, current, best }] (더 싸게 산 기록이 있는 품목만) */
 export async function cheaperWarnings(blocks) {
-  const rows = await queryClientInstance.fetchQuery({ queryKey: ['purchase-candidates'], queryFn: loadCandidateItems, staleTime: 30_000 });
+  const [bought, quotes] = await Promise.all([
+    queryClientInstance.fetchQuery({ queryKey: ['purchase-candidates'], queryFn: loadCandidateItems, staleTime: 30_000 }),
+    fetchQuotes().catch(() => []),
+  ]);
+  const rows = [...bought, ...quotes];
   const out = [];
   for (const block of blocks || []) for (const item of block.items || []) {
     const found = cheaperRecords(rows, formItemKey(item), item.unit_price);

@@ -1,0 +1,16 @@
+{
+  "description": "단가 문의: 매입하지 않고 거래처에 단가만 물어본 기록(제시가). 더 싸게 들여온 기록 확인에 함께 쓴다",
+  "name": "PriceQuote",
+  "type": "object",
+  "properties": {
+    "quote_date": { "type": "string", "description": "물어본 날 YYYY-MM-DD" },
+    "vendor_name": { "type": "string", "description": "거래처" },
+    "part_no": { "type": "string" },
+    "manufacturer": { "type": "string" },
+    "product_name": { "type": "string" },
+    "unit_price": { "type": "number", "description": "제시 단가(부가세 별도)" },
+    "memo": { "type": "string" },
+    "entered_by": { "type": "string" }, "entered_by_name": { "type": "string" }, "entered_by_color": { "type": "string" }
+  },
+  "required": ["quote_date", "vendor_name", "unit_price"]
+}

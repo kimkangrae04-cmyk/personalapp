@@ -4,7 +4,8 @@ import { isPlanned } from '@/lib/purchase-status';
 import { useVat } from '@/hooks/use-vat';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CalendarDays, ChevronRight, FileSpreadsheet, Loader2, Package, Plus, Wallet } from 'lucide-react';
+import { CalendarDays, ChevronRight, FileSpreadsheet, Loader2, Package, Plus, Tag, Wallet } from 'lucide-react';
+import { useQuotes } from '@/lib/price-quotes';
 import { useToast } from '@/components/ui/use-toast';
 import { formatDateKo, formatMonthKo, monthKey, num, todayStr, weekdayKo, won } from '@/lib/format';
 import { downloadLedger, groupByDate, listDates, listMonthItems } from '@/lib/purchases';
@@ -71,13 +72,19 @@ export default function PurchaseHistory() {
             매입 날짜별로 등록한 거래처와 품목을 확인하고, 엑셀 양식으로 정리해 내려받을 수 있습니다.
           </p>
         </div>
-        <Link
-          to="/new"
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#13406E] px-4 py-2.5 text-[13.5px] font-medium text-white shadow-[0_2px_10px_rgba(19,64,110,0.25)] transition hover:bg-[#0F3358]"
-        >
-          <Plus className="h-4 w-4" /> 새 매입일 등록
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to={`/history/${todayStr()}?quote=1`} className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8DEE6] bg-white px-4 py-2.5 text-[13.5px] font-medium text-[#5C6672] transition hover:border-[#13406E] hover:text-[#13406E]">
+            <Tag className="h-4 w-4" /> 단가 추가
+          </Link>
+          <Link
+            to="/new"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#13406E] px-4 py-2.5 text-[13.5px] font-medium text-white shadow-[0_2px_10px_rgba(19,64,110,0.25)] transition hover:bg-[#0F3358]"
+          >
+            <Plus className="h-4 w-4" /> 새 매입일 등록
+          </Link>
+        </div>
       </div>
+      <QuoteDays month={month} buyDays={grouped.map((d) => d.date)} />
 
       <div className="grid gap-3 sm:grid-cols-3">
         <StatCard icon={CalendarDays} label="매입 날짜" value={`${num(grouped.length)}일`} />
@@ -202,4 +209,18 @@ function DayCard({ day, onConfirmed, onCancelled }) {
       <div className="mt-4 border-t pt-3"><PurchaseStatus items={day.items} onConfirmed={onConfirmed} onCancelled={onCancelled} /></div>
     </div>
   );
+}
+// 단가 문의만 있는 날(매입은 없는 날)도 찾아갈 수 있게
+function QuoteDays({ month, buyDays }) {
+  const quotes = useQuotes();
+  const days = useMemo(() => {
+    const map = new Map();
+    for (const q of quotes) if (month && String(q.quote_date).startsWith(month) && !buyDays.includes(q.quote_date)) map.set(q.quote_date, (map.get(q.quote_date) || 0) + 1);
+    return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [quotes, month, buyDays]);
+  if (!days.length) return null;
+  return <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#CFE0F1] bg-[#F5F9FD] px-4 py-3 text-[13px]">
+    <span className="flex items-center gap-1.5 font-semibold text-[#13406E]"><Tag className="h-4 w-4" />단가 문의만 있는 날</span>
+    {days.map(([d, n]) => <Link key={d} to={`/history/${d}`} className="rounded-full border border-[#CFE0F1] bg-white px-3 py-1 text-[#13406E] hover:border-[#13406E]">{formatDateKo(d)} · {n}건</Link>)}
+  </div>;
 }
