@@ -1,0 +1,17 @@
+{
+  "description": "현장 주의 묶음: 현장에서 조달할 때 조심해야 하는 부품을 묶고, 묶음마다 주의사항·확인 항목·사진을 한 번만 적는다",
+  "name": "CautionGroup",
+  "type": "object",
+  "properties": {
+    "name": { "type": "string", "description": "묶음 이름" },
+    "note": { "type": "string", "description": "현장 조달 주의사항" },
+    "checks": { "type": "array", "items": { "type": "string" }, "description": "현장 확인 항목(위젯에서 체크)" },
+    "parts": { "type": "array", "items": { "type": "object" }, "description": "묶은 부품 [{ key, part_no, manufacturer, product_name }]" },
+    "images": { "type": "array", "items": { "type": "object" }, "description": "사진 [{ url, caption }]" },
+    "sort_order": { "type": "number", "description": "순서" },
+    "updated_at": { "type": "string", "description": "고친 시각" },
+    "updated_by_name": { "type": "string", "description": "고친 사람 닉네임" },
+    "updated_by_color": { "type": "string", "description": "고친 사람 색" }
+  },
+  "required": ["name"]
+}

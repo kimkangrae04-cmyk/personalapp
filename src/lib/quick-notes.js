@@ -20,6 +20,8 @@ export function cleanNote(n) {
     vendor_name: clean(n.vendor_name), part_no: clean(n.part_no), manufacturer: clean(n.manufacturer), product_name: clean(n.product_name),
     oem_part_no: oems[0] || '', oem_part_nos: oems, oem_manufacturer: clean(n.oem_manufacturer),
     quantity: toNum(n.quantity), unit_price: toNum(n.unit_price), memo: clean(n.memo),
+    // 실무자 모드: 현장 주의 확인을 다 체크하지 않고 적은 노트
+    caution_unchecked: Boolean(n.caution_unchecked), caution_groups: Array.isArray(n.caution_groups) ? n.caution_groups.slice(0, 5) : [],
   };
 }
 
