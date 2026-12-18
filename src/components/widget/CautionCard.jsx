@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle, Pencil, X } from 'lucide-react';
 
 const tri = 'h-4 w-4 shrink-0 text-[#9A5B00]';
 
@@ -26,7 +26,7 @@ export function PhotoStrip({ images, onOpen }) {
  * 실무자 모드에서 치는 품번이 현장 주의 묶음에 들어 있으면 입력칸 아래에 뜨는 카드.
  * checked: { [group.id]: Set(확인 항목 번호) }
  */
-export default function CautionCard({ groups, selfNo, checked, onCheck }) {
+export default function CautionCard({ groups, selfNo, checked, onCheck, onEdit }) {
   const [photo, setPhoto] = useState(null);
   if (!groups.length) return null;
   const same = (p) => String(p.part_no || '').replace(/[^0-9a-z]/gi, '').toLowerCase() === String(selfNo || '').replace(/[^0-9a-z]/gi, '').toLowerCase();
@@ -39,6 +39,7 @@ export default function CautionCard({ groups, selfNo, checked, onCheck }) {
           <AlertTriangle className={tri} />
           <span className="text-[12.5px] font-bold text-[#7A4B00]">현장 조달 주의</span>
           <span className="ml-auto truncate rounded-full border border-[#F0CF85] bg-white px-2 text-[11px] text-[#7A4B00]">{g.name}</span>
+          {onEdit && <button type="button" onClick={() => onEdit(g)} aria-label={`${g.name} 고치기`} title="이 주의 묶음 고치기" className="rounded p-0.5 text-[#7A4B00] hover:bg-white"><Pencil className="h-3.5 w-3.5" /></button>}
         </div>
         <div className="space-y-2 px-3 py-2.5">
           <p className="whitespace-pre-wrap text-[13px] leading-5 text-[#2A2116]">{g.note}</p>

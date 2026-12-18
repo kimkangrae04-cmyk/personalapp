@@ -49,6 +49,9 @@ export default function QuickWidget() {
     window.addEventListener('storage', sync);
     return () => { window.removeEventListener('tm-practitioner-change', sync); window.removeEventListener('storage', sync); };
   }, []);
+  // 노트에서 '주의사항 만들기·고치기'를 누르면 주의 탭으로 넘겨준다
+  const [cautionStart, setCautionStart] = useState(null);
+  const openCaution = (start) => { setCautionStart(start); setTab('caution'); };
   const togglePractitioner = () => { const next = !practitioner; savePractitioner(next); setPractitioner(next); if (!next && tab === 'caution') setTab('notes'); };
 
   useEffect(() => {
@@ -88,8 +91,8 @@ export default function QuickWidget() {
         className={cn('flex-1 rounded-lg py-1.5 text-[12.5px] font-medium transition', key === 'caution' ? (tab === key ? 'bg-[#FFF1CF] text-[#7A4B00]' : 'text-[#7A4B00] hover:bg-[#FFF8E6]') : tab === key ? 'bg-[#EEF3F9] text-[#13406E]' : 'text-[#69737F] hover:bg-[#F3F4F6]')}>{label}{key === 'caution' && cautionCount > 0 && <span className="ml-1 rounded-full bg-[#FFE7B3] px-1.5 text-[10.5px]">{cautionCount}</span>}</button>)}
     </nav>
     <div className="relative min-h-0 flex-1">
-      {tab === 'notes' && <NotesTab tick={tick} practitioner={practitioner} />}
-      {tab === 'caution' && practitioner && <CautionTab />}
+      {tab === 'notes' && <NotesTab tick={tick} practitioner={practitioner} onCaution={openCaution} />}
+      {tab === 'caution' && practitioner && <CautionTab start={cautionStart} onStartUsed={() => setCautionStart(null)} />}
       {tab === 'stock' && <StockTab tick={tick} onNoted={() => setTab('notes')} />}
       {tab === 'planned' && <PlannedTab tick={tick} />}
       {tab === 'ledger' && <LedgerTab tick={tick} />}
@@ -98,7 +101,7 @@ export default function QuickWidget() {
 }
 
 // ───────────────────────── 노트 ─────────────────────────
-function NotesTab({ tick, practitioner }) {
+function NotesTab({ tick, practitioner, onCaution }) {
   const [vendors, setVendors] = useState([]); // [{ id, name, no }] 위젯 전용 거래처 번호
   const [vno, setVno] = useState(''); // 거래처 번호 칸
   const [manage, setManage] = useState(false);
@@ -202,7 +205,9 @@ function NotesTab({ tick, practitioner }) {
           <PartAutocomplete value={draft.product_name} field="product_name" vendor={draft.vendor_name} onChange={(v) => set({ product_name: v })}
             onSelect={(c) => { const p = candidatePatch(c); setDraft((d) => ({ ...d, ...p, quantity: d.quantity || '1', unit_price: d.unit_price || p.unit_price, memo: d.memo })); focusQty(); }} placeholder="제품명" className={field} compact />
         </div>
-        {cautions.length > 0 && <CautionCard groups={cautions} selfNo={draft.part_no} checked={checked} onCheck={toggleCheck} />}
+        {cautions.length > 0 && <CautionCard groups={cautions} selfNo={draft.part_no} checked={checked} onCheck={toggleCheck} onEdit={(g) => onCaution({ group: g })} />}
+        {practitioner && !cautions.length && (draft.part_no || draft.product_name).trim() && <button type="button" onClick={() => onCaution({ part: { part_no: draft.part_no, manufacturer: draft.manufacturer, product_name: draft.product_name } })}
+          className="inline-flex items-center gap-1 rounded-md px-1 text-[12px] font-medium text-[#7A4B00] hover:bg-[#FFF4DB]"><AlertTriangle className="h-3.5 w-3.5" />이 부품 주의사항 만들기</button>}
         {draft.manufacturer && <p className="-mt-0.5 px-0.5 text-[11.5px] text-[#6B7684]">제조사 <b className="font-medium text-[#3F4954]">{draft.manufacturer}</b>{draft.oem_part_no && <> · OEM {draft.oem_part_no}</>}</p>}
         <div className="grid grid-cols-[64px_1fr] gap-2">
           <input aria-label="수량" inputMode="decimal" value={draft.quantity} onChange={(e) => set({ quantity: e.target.value.replace(/[^\d.]/g, '') })} placeholder="수량" className={field + ' text-center tabular-nums'} />

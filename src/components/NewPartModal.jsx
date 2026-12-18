@@ -21,8 +21,8 @@ const field = 'h-10 w-full rounded-lg border border-[#E3E6EB] bg-white px-3 text
 const empty = { part_no: '', manufacturer: '', product_name: '', oem: [], oem_manufacturer: '', memo: '', image_url: '' };
 
 /** 부품 목록에서 매입 전에 부품을 직접 만든다. 이후 매입 입력 자동완성에도 나온다. */
-export default function NewPartModal({ parts, onClose, onCreated }) {
-  const [form, setForm] = useState(empty);
+export default function NewPartModal({ parts, onClose, onCreated, initial }) {
+  const [form, setForm] = useState(() => ({ ...empty, ...(initial || {}) }));
   const [cls, setCls] = useState({ type: '', systems: [] });
   const [specs, setSpecs] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -48,7 +48,7 @@ export default function NewPartModal({ parts, onClose, onCreated }) {
       if (cls.type || cls.systems.length) await savePartClasses([{ key, ...cls }], classes);
       if (cleanSpecs(specs).length) await savePartSpecs(key, specs, null);
       queryClientInstance.invalidateQueries({ queryKey: ['purchase-candidates'] });
-      await onCreated?.(key);
+      await onCreated?.(key, clean);
       onClose();
     } catch (err) { setError(friendlyError(err) || '부품을 만들지 못했습니다.'); }
     finally { setBusy(false); }
