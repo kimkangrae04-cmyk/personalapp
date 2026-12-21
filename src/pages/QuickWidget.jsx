@@ -486,7 +486,7 @@ function LedgerTab({ tick }) {
     const days = [...selected].sort();
     const ok = await confirmDialog({
       title: `${days.length}일치 매입 양식을 인쇄할까요?`,
-      description: `${days.map(formatDayKo).join(', ')}\n${printer ? `프린터: ${printer} (기본 프린터)` : '기본 프린터로 보냅니다.'}\n날짜마다 따로, 저장하는 엑셀 양식과 똑같이 인쇄됩니다.`,
+      description: `${days.map(formatDayKo).join(', ')}\n${printer ? `프린터: ${printer} (기본 프린터)` : '기본 프린터로 보냅니다.'}\n날짜마다 새 쪽에서 시작하고, 엑셀 양식과 같은 모양으로 거래 관리자가 직접 인쇄합니다.`,
       confirmLabel: '인쇄', cancelLabel: '취소',
     });
     if (!ok) return;
@@ -497,7 +497,7 @@ function LedgerTab({ tick }) {
   };
   const printOne = async (f) => {
     setBusy('print:' + f.path); setError('');
-    try { await local.printSaved(f.path); setPrinted({ files: [f], empty: [] }); }
+    try { setPrinted({ ...(await local.printLedgerDays({ dates: [f.date], colorInk, showUnitPrice: showPrice })) }); }
     catch (err) { setError(cleanErr(err, '인쇄하지 못했습니다.')); }
     finally { setBusy(''); }
   };
@@ -530,7 +530,7 @@ function LedgerTab({ tick }) {
         <ul className="mt-1 space-y-0.5">{result.files.map((f) => <li key={f.path} className="flex items-center gap-2">
           <span className="tabular-nums">{formatDayKo(f.date)} · {f.count}건</span>
           <button type="button" onClick={() => local.openSaved(f.path)} className="ml-auto font-medium underline">열기</button>
-          {local.printSaved && <button type="button" disabled={Boolean(busy)} onClick={() => printOne(f)} className="inline-flex items-center gap-0.5 font-medium underline disabled:opacity-50"><Printer className="h-3 w-3" />{busy === 'print:' + f.path ? '보내는 중…' : '인쇄'}</button>}
+          {local.printLedgerDays && <button type="button" disabled={Boolean(busy)} onClick={() => printOne(f)} className="inline-flex items-center gap-0.5 font-medium underline disabled:opacity-50"><Printer className="h-3 w-3" />{busy === 'print:' + f.path ? '보내는 중…' : '인쇄'}</button>}
         </li>)}</ul>
         <button type="button" onClick={() => local.openSaved(result.files[0]?.path || result.folder, { reveal: true })} className="mt-1.5 inline-flex items-center gap-1 font-medium underline"><FolderOpen className="h-3.5 w-3.5" />저장한 폴더 보기</button>
         {result.empty?.length > 0 && <p className="mt-1 text-[#8A5B12]">기록이 없어 건너뛴 날: {result.empty.map(formatDayKo).join(', ')}</p>}

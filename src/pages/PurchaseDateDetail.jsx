@@ -3,7 +3,8 @@ import PurchaseStatus from '@/components/PurchaseStatus';
 import { useVat } from '@/hooks/use-vat';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Check, FileSpreadsheet, Loader2, Plus, Tag, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, FileSpreadsheet, Loader2, Plus, Printer, Tag, Trash2, X } from 'lucide-react';
+import { readColorInk, readShowUnitPrice } from '@/lib/print-ink';
 import QuoteForm from '@/components/QuoteForm';
 import DateQuotes from '@/components/DateQuotes';
 import BlockEditor from '@/components/BlockEditor';
@@ -62,6 +63,19 @@ export default function PurchaseDateDetail() {
   }, [items]);
 
   const total = items.reduce((sum, item) => sum + lineAmount(item), 0);
+
+  // 인쇄: 엑셀을 거치지 않고 거래 관리자가 직접(윈도우 인쇄 창에서 프린터 고르기)
+  const [printing, setPrinting] = useState(false);
+  const canPrint = typeof window !== 'undefined' && Boolean(window.tmLocal?.printLedgerDays);
+  const handlePrint = async () => {
+    setPrinting(true);
+    try {
+      const res = await window.tmLocal.printLedgerDays({ dates: [date], colorInk: readColorInk(), showUnitPrice: readShowUnitPrice(), dialog: true });
+      if (!res?.files?.length) toast({ title: '인쇄할 내역이 없습니다', description: '품목을 먼저 등록해 주세요.' });
+    } catch (error) {
+      toast({ title: '인쇄하지 못했습니다', description: String(error?.message || error).replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') });
+    } finally { setPrinting(false); }
+  };
 
   const handleExport = async () => {
     setExporting(true);
@@ -194,6 +208,14 @@ export default function PurchaseDateDetail() {
             >
               {adding ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />} 품목 추가
             </button>
+            {canPrint && <button
+              type="button"
+              onClick={handlePrint}
+              disabled={printing || !items.length}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#13406E] bg-white px-4 py-2.5 text-[13.5px] font-medium text-[#13406E] transition hover:bg-[#F4F8FC] disabled:opacity-40"
+            >
+              {printing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />} 양식 인쇄
+            </button>}
             <button
               type="button"
               onClick={handleExport}

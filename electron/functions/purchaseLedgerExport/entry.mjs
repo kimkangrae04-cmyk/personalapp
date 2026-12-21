@@ -12,8 +12,21 @@ function esc(value) {
     .replace(/'/g, '&apos;');
 }
 
+// 글자는 공유 문자열 표(sharedStrings.xml)에 넣는다. 엑셀이 직접 만드는 방식과 같아야
+// 엑셀 2010 같은 옛 버전이 편집·인쇄할 때 멈추거나 일부만 인쇄하지 않는다(셀 안에 바로 넣는 inlineStr 서식 글자는 옛 엑셀이 제대로 못 다룸).
+let SST = null; // { list: [], index: Map }
+function sstIndex(xml) {
+  let i = SST.index.get(xml);
+  if (i === undefined) { i = SST.list.length; SST.list.push(xml); SST.index.set(xml, i); }
+  return i;
+}
+// 엑셀이 받아들이지 않는 제어 문자는 뺀다(줄바꿈·탭은 둔다)
+const cleanXmlText = (v) => String(v === null || v === undefined ? '' : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
+
 function textCell(ref, value, style) {
-  return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${esc(value)}</t></is></c>`;
+  const text = cleanXmlText(value);
+  if (!text) return `<c r="${ref}" s="${style}"/>`;
+  return `<c r="${ref}" s="${style}" t="s"><v>${sstIndex(`<t xml:space="preserve">${esc(text)}</t>`)}</v></c>`;
 }
 
 function numCell(ref, value, style) {
@@ -29,7 +42,7 @@ function dateText(dateStr) {
 }
 
 const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`;
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>`;
 
 const ROOT_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
@@ -38,7 +51,7 @@ const WORKBOOK = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="거래내역" sheetId="1" r:id="rId1"/></sheets></workbook>`;
 
 const WORKBOOK_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>`;
 
 // ===== 매입 양식(A4 세로): 거래처별 묶음 =====
 // 열: No | 품번 · 제조사 | 제품명 · 호환 OEM | 수량 | 단가 | 비고
@@ -128,15 +141,23 @@ async function loadOemMap(base44, items) {
 }
 
 // 글자 폭(열 너비 단위): 한글 2, 나머지 1
-const textWidth = (s) => [...String(s || '')].reduce((n, ch) => n + (/[ᄀ-ᇿ㄰-㆏가-힣一-鿿]/.test(ch) ? 2 : 1.05), 0);
-const linesFor = (s, width, scale = 1) => Math.max(1, Math.ceil(textWidth(s) / Math.max(4, (width - 2) * scale)));
+// 엑셀(특히 2010)은 영문·숫자를 조금 더 넓게 그리므로 넉넉하게 잡는다(넘치면 줄이 잘려 보인다)
+const textWidth = (s) => [...String(s || '')].reduce((n, ch) => n + (/[ᄀ-ᇿ㄰-㆏가-힣一-鿿]/.test(ch) ? 2 : /[A-Z]/.test(ch) ? 1.3 : 1.12), 0);
+const linesFor = (s, width, scale = 1) => String(s || '').split('\n').reduce((n, part) => n + Math.max(1, Math.ceil(textWidth(part) / Math.max(4, (width - 3) * scale))), 0);
+// 엑셀 행 높이 최대 409pt
+const rowHt = (h) => Math.min(409, Math.round(h * 4) / 4);
 // 작은 글씨(9pt)는 10pt보다 한 줄에 조금 더 들어간다
 const SMALL = 1.1;
 
 /** 글자 조각(rich text). runs: [{ text, b, color, sz }] */
 function richCell(ref, runs, style) {
-  const r = runs.filter((x) => x.text !== '' && x.text != null).map((x) => `<r><rPr><rFont val="맑은 고딕"/>${x.b ? '<b/>' : ''}<color rgb="${x.color || 'FF111111'}"/><sz val="${x.sz || 10}"/></rPr><t xml:space="preserve">${esc(x.text)}</t></r>`);
-  return r.length ? `<c r="${ref}" s="${style}" t="inlineStr"><is>${r.join('')}</is></c>` : `<c r="${ref}" s="${style}"/>`;
+  // 서식 순서는 엑셀이 쓰는 순서대로: 굵게 → 크기 → 색 → 글꼴
+  const r = runs.map((x) => ({ ...x, text: cleanXmlText(x.text) })).filter((x) => x.text !== '').map((x) => `<r><rPr>${x.b ? '<b/>' : ''}<sz val="${x.sz || 10}"/><color rgb="${x.color || 'FF111111'}"/><rFont val="맑은 고딕"/><family val="3"/><charset val="129"/></rPr><t xml:space="preserve">${esc(x.text)}</t></r>`);
+  return r.length ? `<c r="${ref}" s="${style}" t="s"><v>${sstIndex(r.join(''))}</v></c>` : `<c r="${ref}" s="${style}"/>`;
+}
+function sharedStringsXml() {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${SST.list.length}" uniqueCount="${SST.list.length}">${SST.list.map((x) => `<si>${x}</si>`).join('')}</sst>`;
 }
 
 /** 제품명 밑 호환 번호: 두 줄 안에 들어가면 전부, 아니면 앞에서부터 들어가는 만큼 + "… 외 N개 ※k" */
@@ -154,6 +175,7 @@ function oemLine(prefix, numbers, mark) {
 }
 
 function buildSheet(items, mode = 'date', label = '', showUnitPrice = true, oemMap = new Map(), colorInk = true) {
+  SST = { list: [], index: new Map() };
   const ink = colorInk ? 'FF13406E' : 'FF000000';
   const col = (i) => String.fromCharCode(65 + i);
   const rowXml = [];
@@ -235,7 +257,7 @@ function buildSheet(items, mode = 'date', label = '', showUnitPrice = true, oemM
       );
       const ht = Math.max(21, 6 + linesFor(name, COLS[OEM_COL]) * 14 + (oem ? Math.min(OEM_MAX_LINES, linesFor(oem.text + (oem.more || ''), COLS[OEM_COL], SMALL)) * 12 : 0), 6 + lines * 14);
 
-      rowXml.push(`<row r="${r}" ht="${ht}" customHeight="1">${numCell(`A${r}`, no, base)}${richCell(`B${r}`, pnRuns, base + 1)}${richCell(`C${r}`, nameRuns, base + 1)}${numCell(`D${r}`, it.quantity, base + 2)}${showUnitPrice ? numCell(`E${r}`, it.unit_price, base + 3) : textCell(`E${r}`, '.', base + 2)}${textCell(`F${r}`, it.memo, base + 1)}</row>`);
+      rowXml.push(`<row r="${r}" ht="${rowHt(ht)}" customHeight="1">${numCell(`A${r}`, no, base)}${richCell(`B${r}`, pnRuns, base + 1)}${richCell(`C${r}`, nameRuns, base + 1)}${numCell(`D${r}`, it.quantity, base + 2)}${showUnitPrice ? numCell(`E${r}`, it.unit_price, base + 3) : textCell(`E${r}`, '.', base + 2)}${textCell(`F${r}`, it.memo, base + 1)}</row>`);
       debugRows.push([dateText(date), vendor, pn, mk, name, it.quantity || 0, showUnitPrice ? (it.unit_price || 0) : '.', it.memo || '', oem ? oem.text + (oem.more || '') : '']);
       r += 1;
     });
@@ -256,7 +278,7 @@ function buildSheet(items, mode = 'date', label = '', showUnitPrice = true, oemM
       const pn = cleanText(n.it.part_no), mk = cleanText(n.it.manufacturer);
       const who = [{ text: `${cleanText(n.it.product_name)} (No ${n.no})` }, { text: `\n${pn}${mk ? ' · ' + mk : ''}`, color: 'FF444444', sz: 9 }];
       const lines = Math.max(2, linesFor(n.text, wide, SMALL));
-      rowXml.push(`<row r="${r}" ht="${Math.max(30, 6 + lines * 13)}" customHeight="1">${richCell(`A${r}`, [{ text: String(n.mark), b: true, color: ink }], base)}${richCell(`B${r}`, who, base + 1)}${richCell(`C${r}`, [{ text: n.text, sz: 9.5 }], base + 1)}${'DEF'.split('').map((c) => `<c r="${c}${r}" s="${base + 1}"/>`).join('')}</row>`);
+      rowXml.push(`<row r="${r}" ht="${rowHt(Math.max(30, 6 + lines * 13))}" customHeight="1">${richCell(`A${r}`, [{ text: String(n.mark), b: true, color: ink }], base)}${richCell(`B${r}`, who, base + 1)}${richCell(`C${r}`, [{ text: n.text, sz: 9.5 }], base + 1)}${'DEF'.split('').map((c) => `<c r="${c}${r}" s="${base + 1}"/>`).join('')}</row>`);
       mergeXml.push(`C${r}:F${r}`);
       r += 1;
     });
@@ -268,6 +290,73 @@ function buildSheet(items, mode = 'date', label = '', showUnitPrice = true, oemM
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:F${lastRow}"/><sheetViews><sheetView tabSelected="1" showGridLines="0" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16.5"/><cols>${cols}</cols><sheetData>${rowXml.join('')}</sheetData><mergeCells count="${mergeXml.length}">${mergeXml.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells><pageMargins left="0.45" right="0.45" top="0.55" bottom="0.55" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/></worksheet>`;
 
   return { sheet, debugRows, lastRow };
+}
+
+// ===== 같은 양식을 HTML로: 엑셀을 거치지 않고 거래 관리자가 직접 인쇄할 때 쓴다 =====
+// (일부 PC의 엑셀 2010은 프린터 드라이버에 따라 인쇄 중 꺼져 일부만 인쇄된다)
+function buildHtml(items, mode = 'date', label = '', showUnitPrice = true, oemMap = new Map(), colorInk = true) {
+  const ink = colorInk ? '#13406E' : '#000';
+  const band = colorInk ? '#E8EEF5' : 'transparent';
+  const h = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const won = (v) => { const n = Number(v); return Number.isFinite(n) ? n.toLocaleString('ko-KR') : ''; };
+  const vendors = new Set(items.map((it) => it.vendor_name || ''));
+  const title = mode === 'date'
+    ? `${label.slice(0, 4)}년 ${Number(label.slice(5, 7))}월 ${Number(label.slice(8, 10))}일 ${WEEK[new Date(label + 'T12:00:00+09:00').getUTCDay()]}요일`
+    : `매입내역 ${label.slice(0, 4)}년 ${Number(label.slice(5, 7))}월`;
+  const oemOf = (it) => { const own = looseNo(it.part_no); return (oemMap.get(partKeyOf(it)) || []).filter((n) => looseNo(n) && looseNo(n) !== own); };
+  const notes = [], noteMark = new Map();
+  const out = [];
+  let i = 0, no = 0;
+  while (i < items.length) {
+    const date = items[i].purchase_date, vendor = items[i].vendor_name || '';
+    const group = [];
+    while (i < items.length && items[i].purchase_date === date && (items[i].vendor_name || '') === vendor) group.push(items[i++]);
+    const rows = group.map((it) => {
+      no += 1;
+      const numbers = oemOf(it), key = partKeyOf(it), maker = cleanText(it.oem_manufacturer);
+      const prefix = `OEM ${maker ? maker + ' ' : ''}`;
+      let oem = null;
+      if (numbers.length) {
+        const mark = noteMark.get(key) ?? notes.length + 1;
+        oem = oemLine(prefix, numbers, mark);
+        if (oem.cut && !noteMark.has(key)) { noteMark.set(key, mark); notes.push({ mark, it, no, text: prefix + numbers.join(', ') }); }
+      }
+      const pn = cleanText(it.part_no), mk = cleanText(it.manufacturer);
+      return `<tr><td class="c">${no}</td><td><b>${h(pn)}</b>${mk ? `<span class="mk">${pn ? ' · ' : ''}${h(mk)}</span>` : ''}</td>`
+        + `<td>${h(cleanText(it.product_name))}${oem ? `<div class="oem">${h(oem.text)}${oem.more ? `<b>${h(oem.more)}</b>` : ''}</div>` : ''}</td>`
+        + `<td class="r">${h(won(it.quantity))}</td><td class="r">${showUnitPrice ? h(won(it.unit_price)) : '.'}</td><td class="memo">${h(cleanText(it.memo))}</td></tr>`;
+    });
+    out.push(`<section><div class="band">${mode === 'date' ? '' : `<span class="d">${h(dateText(date))} · </span>`}<b>${h(vendor || '거래처 없음')}</b><span class="n">${group.length}건</span></div>`
+      + `<table><colgroup><col style="width:5%"><col style="width:28%"><col style="width:35%"><col style="width:7%"><col style="width:11%"><col style="width:14%"></colgroup>`
+      + `<thead><tr><th class="c">No</th><th>품번 · 제조사</th><th>제품명 · 호환 OEM</th><th class="r">수량</th><th class="r">단가</th><th>비고</th></tr></thead><tbody>${rows.join('')}</tbody></table></section>`);
+  }
+  if (notes.length) {
+    out.push(`<section><div class="band notes"><b>호환 OEM 번호 전체</b><span class="n">제품명 밑 두 줄을 넘는 부품만</span></div><table><colgroup><col style="width:5%"><col style="width:28%"><col></colgroup>`
+      + `<thead><tr><th class="c">※</th><th>제품명 · 품번 · 제조사</th><th>호환 OEM 번호</th></tr></thead><tbody>`
+      + notes.map((n) => `<tr><td class="c"><b>${n.mark}</b></td><td>${h(cleanText(n.it.product_name))} (No ${n.no})<div class="mk">${h(cleanText(n.it.part_no))}${cleanText(n.it.manufacturer) ? ' · ' + h(cleanText(n.it.manufacturer)) : ''}</div></td><td class="oemall">${h(n.text)}</td></tr>`).join('')
+      + `</tbody></table></section>`);
+  }
+  return `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>${h(title)}</title><style>
+@page { size: A4 portrait; margin: 12mm 11mm 13mm; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; font-size: 9.5pt; color: #111; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+header { display: flex; align-items: flex-end; justify-content: space-between; border-bottom: 1.5pt solid ${ink}; padding: 0 2pt 3pt; margin-bottom: 9pt; }
+header h1 { margin: 0; font-size: 15pt; color: ${ink}; }
+header span { color: #444; font-size: 9.5pt; }
+section { margin-bottom: 9pt; }
+.band { background: ${band}; color: ${ink}; padding: 4pt 6pt; font-size: 11pt; break-after: avoid; }
+.band .n { color: #333; font-size: 9.5pt; margin-left: 8pt; }
+.band .d { font-size: 10pt; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+thead { display: table-header-group; }
+th { font-size: 8.5pt; font-weight: normal; color: #333; text-align: left; padding: 3pt 4pt 2pt; border-bottom: 1.2pt solid #1F2A37; }
+td { padding: 3pt 4pt; vertical-align: top; border-bottom: 0.6pt solid #C9CFD6; word-break: keep-all; overflow-wrap: anywhere; }
+tbody tr:last-child td { border-bottom: 1.2pt solid #1F2A37; }
+tr { break-inside: avoid; }
+.c { text-align: center; } .r { text-align: right; white-space: nowrap; }
+.mk { color: #444; } .oem { color: #555; font-size: 8.5pt; margin-top: 1pt; } .oem b { color: ${ink}; }
+.memo { white-space: pre-wrap; } .oemall { font-size: 9pt; }
+</style></head><body><header><h1>${h(title)}</h1><span>${items.length}건 · 거래처 ${vendors.size}곳</span></header>${out.join('')}</body></html>`;
 }
 
 function toBase64(bytes) {
@@ -323,6 +412,7 @@ export default async function (req) {
 
     // 호환 정품 번호를 못 가져오면 그 부분만 빼고 출력한다
     const oemMap = await loadOemMap(base44, items).catch(() => new Map());
+    if (body?.format === 'html') return Response.json({ html: buildHtml(items, mode, label, showUnitPrice, oemMap, colorInk), count: items.length });
     const { sheet, debugRows, lastRow } = buildSheet(items, mode, label, showUnitPrice, oemMap, colorInk);
 
     const zip = zipSync(
@@ -333,6 +423,7 @@ export default async function (req) {
         'xl/_rels/workbook.xml.rels': strToU8(WORKBOOK_RELS),
         'xl/styles.xml': strToU8(buildStyles(colorInk)),
         'xl/worksheets/sheet1.xml': strToU8(sheet),
+        'xl/sharedStrings.xml': strToU8(sharedStringsXml()),
       },
       { level: 6 }
     );
