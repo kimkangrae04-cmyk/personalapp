@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { AlertCircle, History, Loader2, Pencil, ShieldAlert, ShieldOff } from 'lucide-react';
+import { AlertCircle, AlertTriangle, History, Loader2, Pencil, ShieldAlert, ShieldOff } from 'lucide-react';
 import { confirmDialog } from '@/lib/confirm-dialog';
 import { friendlyError } from '@/lib/format';
 import { OemBadge } from '@/components/OemBadge';
@@ -68,13 +68,20 @@ function ReturnDates({ dates, onNavigate }) {
 
 /** 부품 이름 옆에 붙는 경고 아이콘(빨강: 위험 품목 · 노랑: 반품 이력). flags: usePartFlags()(key) 결과 */
 export function PartFlagIcons({ flags, className = '', labeled = false }) {
-  if (!flags?.level && !flags?.oem) return null;
+  if (!flags?.level && !flags?.oem && !flags?.cautions?.length) return null;
   return <span className={'inline-flex flex-wrap items-center gap-0.5 align-middle ' + className}>
     {flags.oem && <OemBadge className="mr-0.5" />}
     {flags.hazard && <HoverPop tone="red" label={HAZARD_NAME + ' · 주문 불가'} icon={labeled ? <span className="inline-flex items-center gap-1 rounded-md bg-[#D93025] py-0.5 pl-1 pr-1.5 text-[11px] font-semibold leading-4 text-white"><AlertCircle className="h-3.5 w-3.5" strokeWidth={2.4} />{HAZARD_NAME}</span> : <AlertCircle className="h-[18px] w-[18px] fill-[#D93025] text-white" strokeWidth={2.4} />}>
       <p className="font-semibold text-[#B3261E]">{HAZARD_NAME} · 주문 불가</p>
       <p className="mt-1 whitespace-pre-wrap break-words text-[#16202A]">{flags.hazard.reason}</p>
       <p className="mt-1.5 text-[11.5px] text-[#8A93A0]">사유 작성 {fmtAt(flags.hazard.reason_at)}</p>
+    </HoverPop>}
+    {flags.cautions?.length > 0 && <HoverPop tone="yellow" label="부품 주의사항" icon={labeled ? <span className="inline-flex items-center gap-1 rounded-md border border-[#E7B44F] bg-[#FFF1CF] py-0.5 pl-1 pr-1.5 text-[11px] font-semibold leading-4 text-[#7A4B00]"><AlertTriangle className="h-3.5 w-3.5" strokeWidth={2.4} />주의</span> : <AlertTriangle className="h-[18px] w-[18px] fill-[#FFD66B] text-[#9A5B00]" strokeWidth={2.2} />}>
+      {flags.cautions.map(({ group, label }) => <div key={group.id} className="mb-2 last:mb-0">
+        <p className="font-semibold text-[#7A4B00]">부품 주의 · {group.name}{label && <b className="ml-1 rounded bg-[#FFE7AE] px-1 text-[#4A2F00]">{label}</b>}</p>
+        <p className="mt-1 whitespace-pre-wrap break-words text-[#16202A]">{group.note}</p>
+        {group.parts.length > 1 && <p className="mt-1 text-[11.5px] text-[#6B5A3E]">같은 묶음: {group.parts.map((p) => (p.part_no || p.product_name) + (p.label ? ` (${p.label})` : '')).join(', ')}</p>}
+      </div>)}
     </HoverPop>}
     {flags.returns.length > 0 && <HoverPop tone="yellow" label={`반품 이력이 있습니다 (${flags.returns.length}회)`} icon={<InvertedWarning className="h-[18px] w-[18px]" />}>
       <p className="font-semibold text-[#7A5600]">반품 이력이 있습니다 <span className="font-normal text-[#8A93A0]">· {flags.returns.length}회</span></p>
@@ -187,10 +194,11 @@ export function PartHazardEditor({ part }) {
 
 /** 버튼 안에서 쓰는 정적 표시(후보 목록 등): 마우스를 올리면 설명이 뜬다 */
 export function PartFlagBadges({ flags, className = '' }) {
-  if (!flags?.level && !flags?.oem) return null;
+  if (!flags?.level && !flags?.oem && !flags?.cautions?.length) return null;
   return <span className={'flex flex-wrap items-center gap-1 ' + className}>
     {flags.oem && <OemBadge />}
     {flags.hazard && <span title={HAZARD_NAME + ' · 주문 불가\n' + flags.hazard.reason} className="inline-flex items-center gap-1 rounded-md bg-[#D93025] px-1.5 py-0.5 text-[11px] font-semibold text-white"><AlertCircle className="h-3.5 w-3.5" strokeWidth={2.4} />{HAZARD_NAME} · 주문 불가</span>}
+    {flags.cautions?.length > 0 && <span title={flags.cautions.map(({ group, label }) => `주의 · ${group.name}${label ? ` (${label})` : ''}\n${group.note}`).join('\n\n')} className="inline-flex items-center gap-1 rounded-md border border-[#E7B44F] bg-[#FFF1CF] px-1.5 py-0.5 text-[11px] font-semibold text-[#7A4B00]"><AlertTriangle className="h-3.5 w-3.5" />주의{flags.cautions[0].label ? ` · ${flags.cautions[0].label}` : ''}</span>}
     {flags.returns.length > 0 && <span title={'반품 이력이 있습니다\n' + flags.returns.join(', ')} className="inline-flex items-center gap-1 rounded-md bg-[#FFF3C4] px-1.5 py-0.5 text-[11px] font-semibold text-[#7A5600]"><InvertedWarning className="h-3.5 w-3.5" />반품 이력 {flags.returns.length}회</span>}
   </span>;
 }

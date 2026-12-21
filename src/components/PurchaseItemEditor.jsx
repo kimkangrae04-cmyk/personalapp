@@ -16,6 +16,7 @@ import ItemClassEditor from '@/components/ItemClassEditor';
 import { PART_SPECS_QUERY, loadPartSpecs, savePartSpecs } from '@/lib/part-spec-store';
 import { specsKey } from '@/lib/part-specs';
 import { PartFlagIconsByKey } from '@/components/PartFlags';
+import ItemCautionCard from '@/components/ItemCautionCard';
 import PartAutocomplete from '@/components/PartAutocomplete';
 import { candidatePatch } from '@/lib/catalog';
 import { ItemOemBadgeInput } from '@/components/OemBadge';
@@ -108,6 +109,7 @@ export default function PurchaseItemEditor({ item, onSave, onCancel }) {
           </Wrap>
         ); })}
       </fieldset>
+      <ItemCautionCard item={draft} />
       <ItemNicknamesInput item={{ ...draft, nicknames }} partKeyOf={formItemKey} onChange={setNicknames} />
       <ItemOemBadgeInput item={{ ...draft, oem_badge: oemBadge }} partKeyOf={formItemKey} onChange={setOemBadgeDraft} />
       <ItemClassEditor item={draft} />

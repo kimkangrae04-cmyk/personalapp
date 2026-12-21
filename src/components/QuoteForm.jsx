@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2, Plus, Tag, X } from 'lucide-react';
 import PartAutocomplete from '@/components/PartAutocomplete';
+import ItemCautionCard from '@/components/ItemCautionCard';
 import ManufacturerPicker from '@/components/ManufacturerPicker';
 import VendorPicker from '@/components/VendorPicker';
 import { candidatePatch } from '@/lib/catalog';
@@ -76,6 +77,7 @@ export default function QuoteForm({ date, vendors = [], onDone, onCancel }) {
           <input aria-label="제시 단가" inputMode="numeric" value={r.unit_price ? Number(String(r.unit_price).replace(/,/g, '')).toLocaleString('ko-KR') : ''} onChange={(e) => update(r.key, { unit_price: e.target.value.replace(/[^\d.]/g, '') })} placeholder="단가(부가세 별도)" className={field + ' text-right tabular-nums'} />
           <input aria-label="메모" value={r.memo} onChange={(e) => update(r.key, { memo: e.target.value })} placeholder="메모" className={field} />
           <button type="button" aria-label="이 줄 지우기" onClick={() => setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : [emptyQuoteRow()]))} className="rounded-lg p-2 text-[#98A1AC] hover:bg-[#FDF2F2] hover:text-[#C0392B]"><X className="h-4 w-4" /></button>
+          <ItemCautionCard item={r} className="col-span-2 md:col-span-6" />
         </div>)}
       </div>
       <button type="button" onClick={() => setRows((rs) => [...rs, emptyQuoteRow()])} className="mt-2 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-medium text-[#13406E] hover:bg-[#EEF3F9]"><Plus className="h-3.5 w-3.5" />품목 더 적기</button>
