@@ -11,7 +11,7 @@ const { createTemplates } = require('./templates.cjs');
 const { setupUpdater } = require('./updater.cjs');
 const { createWidgetHost } = require('./widget.cjs');
 const { createInbox, applyRequest } = require('./inbox.cjs');
-const { createMirror, deactivateMirror } = require('./mirror.cjs');
+const { createMirror, deactivateMirror, pageAll } = require('./mirror.cjs');
 const share = require('./share.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'tmfile', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
@@ -500,7 +500,8 @@ app.whenReady().then(() => {
     // PhotoDrop 위젯용: 본점 데이터 복사본(읽기 전용)과, 위젯 매입 요청을 본점으로 넘기는 받기 함
     mirror = createMirror({
       dir: mirrorDir,
-      list: (entity) => shareClient.call('/api/db', { method: 'list', entity, args: [] }, { timeout: 60000 }),
+      // 표 전체를 쪽 나눠 받는다 (filter는 한 번에 최대 5000줄)
+      list: (entity) => pageAll((opts) => shareClient.call('/api/db', { method: 'filter', entity, args: [{}, opts] }, { timeout: 60000 })),
       host: () => shareConfig.get().client?.hostName || shareConfig.get().client?.address || '',
       log: (what, e) => console.error(what, e && e.message),
     });

@@ -150,6 +150,19 @@ assert.equal(applyRequest(s, { request_id: 'pd-test-0014', nicknames: [{ part_ke
   assert.ok(m._pending.has('PurchaseItem'));
   offline = false; await m.flush();
   assert.equal(JSON.parse(fs.readFileSync(path.join(mdir, 'PurchaseItem.json'), 'utf8')).length, 2);
+  // 실제 store.filter로 쪽 나눠 받기: 50줄 넘게 있어도 전부 (기본 50줄에서 끊기면 안 됨)
+  const { pageAll } = require('../electron/mirror.cjs');
+  const big = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'mirror-store-')));
+  for (let i = 0; i < 123; i++) big.create('PurchaseItem', { part_no: 'P' + i });
+  const got = await pageAll((opts) => Promise.resolve(big.filter('PurchaseItem', {}, opts)), 50);
+  assert.equal(got.length, 123);
+  assert.equal(new Set(got.map((r) => r.id)).size, 123);
+  assert.equal((await pageAll((opts) => Promise.resolve(big.filter('PurchaseItem', {}, opts)))).length, 123);
+  assert.deepEqual(await pageAll((opts) => Promise.resolve(big.filter('Nothing', {}, opts))), []);
+  // 목록이 아닌 답(예: list의 { items } 그대로)이면 기존 복사본을 지우지 않는다
+  const m2 = createMirror({ dir: mdir, entities: ['PurchaseItem'], delay: 5, every: 1e9, list: async () => ({ items: [] }) });
+  m2.refreshAll(); await new Promise((r) => setTimeout(r, 30)); m2.stop();
+  assert.equal(JSON.parse(fs.readFileSync(path.join(mdir, 'PurchaseItem.json'), 'utf8')).length, 2);
   // 지점 연결을 끊으면 위젯이 쓰지 않게
   m.stop(); deactivateMirror(mdir);
   assert.equal(JSON.parse(fs.readFileSync(path.join(mdir, '.mirror.json'), 'utf8')).active, false);
