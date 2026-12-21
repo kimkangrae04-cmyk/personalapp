@@ -86,6 +86,12 @@ try {
   assert.equal(store.table('PurchaseItem').filter((r) => r.part_no === 'S1').length, 1);
   await assert.rejects(client.call('/api/inbox', { request: 'x' }), /잘못된/);
 
+  // 지점의 위젯용 복사본: 본점 표 전체를 쪽 나눠 받기 (50줄 넘게)
+  for (let i = 0; i < 70; i++) store.create('PartOem', { part_key: 'k' + i, oems: ['O' + i] });
+  const { pageAll } = require('../electron/mirror.cjs');
+  const rows = await pageAll((opts) => client.call('/api/db', { method: 'filter', entity: 'PartOem', args: [{}, opts] }), 30);
+  assert.equal(rows.length, 70);
+
   // 인증서 고정: 다른 인증서를 내미는 본점 행세는 거절
   const fake = await share.makeTls();
   const pinnedOther = share.createConfig(path.join(dir, 'cli2.json'));

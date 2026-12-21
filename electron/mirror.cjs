@@ -37,7 +37,9 @@ function createMirror({ dir, list, host = () => '', entities = MIRROR_ENTITIES, 
       if (stopped) return ok;
       try {
         const rows = await list(name);
-        writeAtomic(path.join(dir, name + '.json'), JSON.stringify(Array.isArray(rows) ? rows : []));
+        // 목록이 아니면 받은 것이 잘못된 것: 이미 있는 복사본을 빈 것으로 덮어쓰지 않는다
+        if (!Array.isArray(rows)) throw new Error(name + ': 목록이 아닌 답');
+        writeAtomic(path.join(dir, name + '.json'), JSON.stringify(rows));
         ok++;
       } catch (e) { log('mirror ' + name, e); pending.add(name); }   // 본점이 꺼져 있으면 다음에 다시
     }
@@ -79,6 +81,21 @@ function createMirror({ dir, list, host = () => '', entities = MIRROR_ENTITIES, 
   return { start, stop, changed, refreshAll, deactivate, flush, _pending: pending };
 }
 
+// 표 전체 받기: store.filter는 한 번에 최대 5000줄(기본 50줄)씩 { items, next_cursor } 로 준다 → 끝까지 이어 받는다
+// fetchPage({ limit, cursor }) → Promise<{ items, next_cursor }>
+async function pageAll(fetchPage, pageSize = 5000) {
+  const all = [];
+  let cursor = null;
+  for (let guard = 0; guard < 1000; guard++) {
+    const r = await fetchPage({ limit: pageSize, cursor, sort: 'created_date' });
+    if (!r || !Array.isArray(r.items)) throw new Error('목록을 받지 못했습니다');
+    all.push(...r.items);
+    if (!r.next_cursor || !r.items.length) return all;
+    cursor = r.next_cursor;
+  }
+  throw new Error('목록이 너무 깁니다');
+}
+
 // 지점이 아닌 PC에서 예전에 만든 복사본이 있으면 쓰지 않게 표시 (createMirror 없이)
 function deactivateMirror(dir) {
   const marker = path.join(dir, '.mirror.json');
@@ -89,4 +106,4 @@ function deactivateMirror(dir) {
   } catch { /* 무시 */ }
 }
 
-module.exports = { createMirror, deactivateMirror, MIRROR_ENTITIES };
+module.exports = { createMirror, deactivateMirror, pageAll, MIRROR_ENTITIES };
