@@ -151,7 +151,9 @@ function applyRequest(store, req, today = calendarToday()) {
 }
 
 // inbox 폴더를 지켜보다가 요청이 오면 넣는다. onChanged: 화면을 새로 고치게 알리는 함수
-function createInbox({ store, dir, onChanged, log = () => {} }) {
+// apply(req) → 결과 (또는 Promise). 없으면 이 PC의 store에 바로 넣는다.
+// 지점 PC는 apply로 본점에 보내 본점에서 넣게 한다. 본점에 닿지 못하면(err.retry) 요청 파일을 그대로 두고 나중에 다시 한다.
+function createInbox({ store, dir, onChanged, apply = null, log = () => {} }) {
   const doneDir = path.join(dir, 'done');
   fs.mkdirSync(doneDir, { recursive: true });
   let busy = false, again = false, watcher = null, timer = null;
@@ -165,7 +167,7 @@ function createInbox({ store, dir, onChanged, log = () => {} }) {
     fs.renameSync(tmp, target);
   }
 
-  function run() {
+  async function run() {
     if (busy) { again = true; return; }
     busy = true;
     let changed = false;
@@ -181,8 +183,13 @@ function createInbox({ store, dir, onChanged, log = () => {} }) {
         }
         const id = clean(req.request_id) || f.replace(/\.json$/, '');
         let result;
-        try { result = applyRequest(store, req); } catch (e) { result = { request_id: id, ok: false, created: [], skipped: [], errors: [String(e && e.message || e)] }; }
-        if (result.created.length || (result.vendors || []).some((v) => !v.existed) || (result.nicknames || []).some((n) => n.changed)) { changed = true; store.flush(); }   // 결과를 알리기 전에 디스크에 먼저 저장
+        try { result = apply ? await apply(req) : applyRequest(store, req); } catch (e) {
+          if (e && e.retry) { log('inbox later', e); break; }   // 본점이 꺼져 있음: 파일을 두고 나중에
+          result = { request_id: id, ok: false, created: [], skipped: [], errors: [String(e && e.message || e)] };
+        }
+        result = result || { request_id: id, ok: false, created: [], skipped: [], errors: ['결과 없음'] };
+        result.created = result.created || []; result.skipped = result.skipped || [];
+        if (result.created.length || (result.vendors || []).some((v) => !v.existed) || (result.nicknames || []).some((n) => n.changed)) { changed = true; if (!apply) store.flush(); }   // 결과를 알리기 전에 디스크에 먼저 저장
         try { writeResult(/^[A-Za-z0-9_.-]{1,80}$/.test(id) ? id : 'request', result); } catch (e) { log('inbox result', e); }
         try { fs.unlinkSync(full); } catch (e) { log('inbox remove', e); }
       }

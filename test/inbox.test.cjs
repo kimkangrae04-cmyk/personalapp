@@ -89,4 +89,69 @@ const nameKey = JSON.stringify(['name', '뒤 브레이크 호스', '']);
 applyRequest(s, { request_id: 'pd-test-0013', nicknames: [{ part_key: nameKey, add: ['뒷호스'] }] });
 assert.deepEqual(s.table('PartNickname').find((r) => r.part_key === nameKey).nicknames, ['뒷호스']);
 assert.equal(applyRequest(s, { request_id: 'pd-test-0014', nicknames: [{ part_key: '["x"]', add: ['a'] }] }).ok, false);
-console.log('inbox ok');
+
+// ── 지점 PC: 받기 함 요청을 본점으로 넘김 (apply) ──
+(async () => {
+  const cdir = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-client-'));
+  const seen = []; let mode = 'ok';
+  const cbox = createInbox({
+    store: null, dir: cdir,
+    apply: async (req) => {
+      if (mode === 'offline') throw Object.assign(new Error('본점 꺼짐'), { retry: true });
+      if (mode === 'reject') throw Object.assign(new Error('본점이 거절'), { code: 400 });
+      seen.push(req.request_id);
+      return { request_id: req.request_id, ok: true, created: [{ id: 'x' }], skipped: [] };
+    },
+    onChanged: () => {},
+  });
+  fs.writeFileSync(path.join(cdir, 'c-1.json'), JSON.stringify({ request_id: 'c-1', items: [] }));
+  await cbox.run();
+  assert.deepEqual(seen, ['c-1']);
+  assert.ok(!fs.existsSync(path.join(cdir, 'c-1.json')));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(cdir, 'done', 'c-1.json'), 'utf8')).ok, true);
+  // 본점이 꺼져 있으면 요청 파일을 그대로 두고 결과도 쓰지 않는다
+  mode = 'offline';
+  fs.writeFileSync(path.join(cdir, 'c-2.json'), JSON.stringify({ request_id: 'c-2', items: [] }));
+  await cbox.run();
+  assert.ok(fs.existsSync(path.join(cdir, 'c-2.json')));
+  assert.ok(!fs.existsSync(path.join(cdir, 'done', 'c-2.json')));
+  // 다시 켜지면 넣는다
+  mode = 'ok';
+  await cbox.run();
+  assert.deepEqual(seen, ['c-1', 'c-2']);
+  assert.ok(!fs.existsSync(path.join(cdir, 'c-2.json')));
+  // 본점이 받고 거절한 것은 실패 결과로 남기고 치운다 (무한 반복 없음)
+  mode = 'reject';
+  fs.writeFileSync(path.join(cdir, 'c-3.json'), JSON.stringify({ request_id: 'c-3', items: [] }));
+  await cbox.run();
+  assert.ok(!fs.existsSync(path.join(cdir, 'c-3.json')));
+  const r3 = JSON.parse(fs.readFileSync(path.join(cdir, 'done', 'c-3.json'), 'utf8'));
+  assert.equal(r3.ok, false); assert.match(r3.errors[0], /거절/);
+
+  // ── 위젯용 복사본 ──
+  const { createMirror, deactivateMirror } = require('../electron/mirror.cjs');
+  const mdir = fs.mkdtempSync(path.join(os.tmpdir(), 'mirror-'));
+  const host = { PurchaseItem: [{ id: 'p1', part_no: 'A' }], Vendor: [{ id: 'v1', name: '원오토' }] };
+  let offline = false; const asked = [];
+  const m = createMirror({ dir: mdir, entities: ['PurchaseItem', 'Vendor'], host: () => '본점', delay: 5, every: 1e9,
+    list: async (e) => { asked.push(e); if (offline) throw new Error('off'); return host[e] || []; } });
+  m.refreshAll(); await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(mdir, 'PurchaseItem.json'), 'utf8')), host.PurchaseItem);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(mdir, '.mirror.json'), 'utf8')).active, true);
+  // 위젯과 상관없는 표는 받지 않고, 바뀐 표만 다시 받는다
+  asked.length = 0;
+  m.changed('Settings'); m.changed('Vendor'); m.changed('Vendor');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(asked, ['Vendor']);
+  // 본점이 꺼져 있으면 다음에 다시 (기존 파일은 그대로)
+  offline = true; host.PurchaseItem.push({ id: 'p2', part_no: 'B' });
+  m.changed('PurchaseItem'); await new Promise((r) => setTimeout(r, 30));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(mdir, 'PurchaseItem.json'), 'utf8')).length, 1);
+  assert.ok(m._pending.has('PurchaseItem'));
+  offline = false; await m.flush();
+  assert.equal(JSON.parse(fs.readFileSync(path.join(mdir, 'PurchaseItem.json'), 'utf8')).length, 2);
+  // 지점 연결을 끊으면 위젯이 쓰지 않게
+  m.stop(); deactivateMirror(mdir);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(mdir, '.mirror.json'), 'utf8')).active, false);
+  console.log('inbox ok');
+})().catch((e) => { console.error(e); process.exit(1); });
