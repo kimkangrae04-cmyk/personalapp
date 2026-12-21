@@ -375,23 +375,20 @@ function registerIpc() {
     if (files.length) savedPaths.add(folder);
     return { folder, files, empty };
   });
-  // 바로 인쇄: 날짜마다 매입 양식 엑셀을 임시 폴더에 만들어 기본 프린터로 보낸다(엑셀이 인쇄하므로 저장 양식과 똑같이 나온다)
-  ipcMain.handle('ledger:printDays', async (_e, { dates, colorInk = true, showUnitPrice = true } = {}) => {
+  // 인쇄: 엑셀을 거치지 않고 거래 관리자가 직접 인쇄한다(엑셀 2010 등이 프린터 드라이버에 따라 인쇄 중 꺼져 일부만 나오던 문제).
+  // 여러 날이면 한 번에, 날마다 새 쪽에서 시작한다. dialog: true 면 윈도우 인쇄 창(프린터·매수 고르기)을 띄운다.
+  ipcMain.handle('ledger:printDays', async (_e, { dates, colorInk = true, showUnitPrice = true, dialog: askPrinter = false } = {}) => {
     const days = [...new Set((dates || []).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))].sort();
     if (!days.length) throw new Error('날짜를 하나 이상 골라 주세요.');
-    const dir = path.join(app.getPath('userData'), 'print');
-    fs.mkdirSync(dir, { recursive: true });
-    // 하루 지난 인쇄용 파일은 지운다
-    for (const f of fs.readdirSync(dir)) { try { const p = path.join(dir, f); if (Date.now() - fs.statSync(p).mtimeMs > 86400000) fs.rmSync(p, { force: true }); } catch { /* 사용 중 */ } }
-    const files = [], empty = [];
+    const files = [], empty = [], htmls = [];
     for (const date of days) {
-      const data = await runFn('purchaseLedgerExport', { mode: 'date', date, colorInk, showUnitPrice });
-      if (data?.empty || !data?.base64) { empty.push(date); continue; }
-      const target = path.join(dir, `매입내역_${date}_${Date.now()}.xlsx`);
-      fs.writeFileSync(target, Buffer.from(data.base64, 'base64'));
-      await printFile(target);
+      const data = await runFn('purchaseLedgerExport', { mode: 'date', date, colorInk, showUnitPrice, format: 'html' });
+      if (data?.empty || !data?.html) { empty.push(date); continue; }
+      htmls.push(data.html);
       files.push({ date, count: data.count || 0 });
     }
+    if (!htmls.length) return { files, empty };
+    await printHtml(joinLedgerHtml(htmls), { silent: !askPrinter });
     return { files, empty };
   });
   ipcMain.handle('printSaved', async (_e, p) => { if (!savedPaths.has(p)) return false; await printFile(p); return true; });
@@ -424,6 +421,34 @@ function printFile(file) {
     });
   });
 }
+// 날마다 따로 만든 양식(HTML)을 하나로: 둘째 날부터는 새 쪽에서 시작
+function joinLedgerHtml(htmls) {
+  const body = (h) => h.slice(h.indexOf('<body>') + 6, h.lastIndexOf('</body>'));
+  const head = htmls[0].slice(0, htmls[0].indexOf('<body>') + 6);
+  return head + htmls.map((h, i) => `<div${i ? ' style="break-before:page"' : ''}>${body(h)}</div>`).join('') + '</body></html>';
+}
+
+// 숨긴 창에 HTML을 열어 인쇄한다. silent: 기본 프린터로 바로, 아니면 윈도우 인쇄 창
+function printHtml(html, { silent = true } = {}) {
+  const dir = path.join(app.getPath('userData'), 'print');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of fs.readdirSync(dir)) { try { const p = path.join(dir, f); if (Date.now() - fs.statSync(p).mtimeMs > 86400000) fs.rmSync(p, { force: true }); } catch { /* 사용 중 */ } }
+  const file = path.join(dir, `매입양식_${Date.now()}.html`);
+  fs.writeFileSync(file, html);
+  const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+  return new Promise((resolve, reject) => {
+    const done = (err) => { try { w.destroy(); } catch { /* 이미 닫힘 */ } if (err) reject(err); else resolve(); };
+    w.webContents.once('did-fail-load', (_ev, _code, desc) => done(new Error('인쇄할 양식을 열지 못했습니다: ' + desc)));
+    w.webContents.once('did-finish-load', () => {
+      w.webContents.print({ silent, printBackground: true, pageSize: 'A4', landscape: false }, (ok, reason) => {
+        if (ok || reason === 'cancelled') done();
+        else done(new Error('인쇄하지 못했습니다: ' + (reason || '알 수 없는 문제') + '. 프린터가 켜져 있는지 확인해 주세요.'));
+      });
+    });
+    w.loadFile(file).catch((err) => done(err));
+  });
+}
+
 function uniquePath(p) {
   if (!fs.existsSync(p)) return p;
   const ext = path.extname(p), base = p.slice(0, -ext.length);
