@@ -7,6 +7,7 @@ import path from 'node:path';
 const require = createRequire(import.meta.url);
 const share = require('../electron/share.cjs');
 const { Store } = require('../electron/store.cjs');
+const { applyRequest } = require('../electron/inbox.cjs');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-share-'));
 const store = new Store(path.join(dir, 'data'));
@@ -21,6 +22,7 @@ const handlers = {
   tls: async () => tls, version: () => '1.0.0', name: () => '본점', names: () => store.names(),
   db: (m, e, a) => store[m](e, ...a), count: () => ({}), fn: async () => ({ ok: true }),
   upload: () => ({}), filePath: () => null, templates: { info: () => ({}), save() {}, remove() {} }, backup: () => '{}',
+  inbox: (req) => applyRequest(store, req),
 };
 const host = share.createHost({ config: hostCfg, handlers, askApproval: async (r) => { asked.push(r); return approve; }, onRemoteWrite: (ev) => remote.push(ev), onAlert: (t) => alerts.push(t) });
 await host.start();
@@ -69,6 +71,20 @@ try {
   await new Promise((res) => setTimeout(res, 300));
   assert.ok(events.some((e) => e.method === 'update'));
   assert.equal((await client.call('/api/db', { method: 'get', entity: 'Vendor', args: [rec.id] })).name, '테스트');
+
+  // 지점의 받기 함 요청(PhotoDrop 위젯 매입)을 본점이 넣고, 모든 PC에 알림 (보낸 지점도 다시 읽도록 from: 'host')
+  events.length = 0; remote.length = 0;
+  const ir = await client.call('/api/inbox', { request: { request_id: 'pd-share-1', items: [{ purchase_date: '2026-12-21', vendor_name: '테스트', part_no: 'S1', manufacturer: 'M', quantity: 2, unit_price: 1000 }] } });
+  assert.equal(ir.ok, true); assert.equal(ir.created.length, 1);
+  assert.equal(store.table('PurchaseItem').filter((r) => r.part_no === 'S1').length, 1);
+  await new Promise((res) => setTimeout(res, 300));
+  assert.ok(events.some((e) => e.entity === 'PurchaseItem' && e.from === 'host'));
+  assert.ok(remote.some((e) => e.entity === 'PurchaseItem'));
+  // 같은 요청을 두 번 보내도 한 번만 (중복 없음)
+  const ir2 = await client.call('/api/inbox', { request: { request_id: 'pd-share-1', items: [{ purchase_date: '2026-12-21', vendor_name: '테스트', part_no: 'S1', manufacturer: 'M', quantity: 2, unit_price: 1000 }] } });
+  assert.equal(ir2.created.length, 0);
+  assert.equal(store.table('PurchaseItem').filter((r) => r.part_no === 'S1').length, 1);
+  await assert.rejects(client.call('/api/inbox', { request: 'x' }), /잘못된/);
 
   // 인증서 고정: 다른 인증서를 내미는 본점 행세는 거절
   const fake = await share.makeTls();

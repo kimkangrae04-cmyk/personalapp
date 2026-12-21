@@ -254,6 +254,20 @@ function createHost({ config, handlers, askApproval, onClientsChanged = () => {}
         }
         return sendJson(res, 200, { result });
       }
+      // 지점 PC의 매입 받기 함(PhotoDrop 위젯 요청)을 본점에서 넣는다. 덮어쓰기·중복 없음은 본점의 받기 함과 같다
+      case '/api/inbox': {
+        if (!handlers.inbox || !body.request || typeof body.request !== 'object') throw httpError(400, '잘못된 요청입니다.');
+        const result = handlers.inbox(body.request);
+        const changedEntities = [];
+        if ((result.created || []).length) changedEntities.push('PurchaseItem');
+        if ((result.vendors || []).some((v) => !v.existed)) changedEntities.push('Vendor');
+        if ((result.nicknames || []).some((n) => n.changed)) changedEntities.push('PartNickname');
+        for (const entity of changedEntities) {
+          const ev = { type: 'db', entity, method: 'create', from: 'host' };   // 보낸 지점도 화면·복사본을 다시 읽도록 'host'로
+          broadcast(ev); onRemoteWrite(ev);
+        }
+        return sendJson(res, 200, { result });
+      }
       case '/api/count': return sendJson(res, 200, { result: handlers.count() });
       case '/api/names': return sendJson(res, 200, { result: handlers.names() });
       case '/api/fn': return sendJson(res, 200, { result: await handlers.fn(String(body.name || ''), body.body || {}) });

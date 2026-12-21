@@ -10,7 +10,8 @@ const functions = require('./functions/index.cjs');
 const { createTemplates } = require('./templates.cjs');
 const { setupUpdater } = require('./updater.cjs');
 const { createWidgetHost } = require('./widget.cjs');
-const { createInbox } = require('./inbox.cjs');
+const { createInbox, applyRequest } = require('./inbox.cjs');
+const { createMirror, deactivateMirror } = require('./mirror.cjs');
 const share = require('./share.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'tmfile', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
@@ -183,6 +184,12 @@ async function startShareHost() {
       filePath: (name) => (/^[A-Za-z0-9._-]+$/.test(name) ? path.join(filesDir, name) : null),
       templates: { info: () => templates.info(), save: (k, b) => templates.save(k, b), remove: (k) => templates.remove(k) },
       backup: (settings) => backupJson(settings),
+      // 지점에서 넘어온 PhotoDrop 위젯 매입 요청: 본점의 받기 함과 똑같이 넣고 디스크에 저장
+      inbox: (req) => {
+        const r = applyRequest(store, req);
+        if ((r.created || []).length || (r.vendors || []).some((v) => !v.existed) || (r.nicknames || []).some((n) => n.changed)) store.flush();
+        return r;
+      },
     },
     onClientsChanged: () => sendShareStatus(),
     // 지점에서 저장하면 본점의 창들도 다시 불러온다
@@ -471,15 +478,50 @@ app.whenReady().then(() => {
   });
   registerIpc();
   registerShareIpc();
+  const mirrorDir = path.join(app.getPath('userData'), 'data-mirror');
   if (isClient()) {
+    let mirror = null;
+    let wasConnected = false;
     shareClient = share.createClient({
       config: shareConfig,
       // 다른 PC(또는 본점)에서 저장하면 이 PC 화면들을 다시 불러온다. 내가 저장한 것은 이미 알렸다
-      onEvent: (ev) => { if (ev.type === 'db' && ev.from !== shareConfig.get().client?.id) notifyWindows({ entity: ev.entity, method: ev.method, remote: true }); },
-      onStatus: () => sendShareStatus(),
+      onEvent: (ev) => {
+        if (ev.type !== 'db') return;
+        mirror?.changed(ev.entity);   // 위젯용 복사본은 내가 저장한 것도 다시 받는다
+        if (ev.from !== shareConfig.get().client?.id) notifyWindows({ entity: ev.entity, method: ev.method, remote: true });
+      },
+      onStatus: (st) => {
+        sendShareStatus();
+        if (st && st.connected && !wasConnected) mirror?.refreshAll();   // 다시 연결되면 복사본 전체를 새로
+        wasConnected = Boolean(st && st.connected);
+      },
     });
     shareClient.start();
+    // PhotoDrop 위젯용: 본점 데이터 복사본(읽기 전용)과, 위젯 매입 요청을 본점으로 넘기는 받기 함
+    mirror = createMirror({
+      dir: mirrorDir,
+      list: (entity) => shareClient.call('/api/db', { method: 'list', entity, args: [] }, { timeout: 60000 }),
+      host: () => shareConfig.get().client?.hostName || shareConfig.get().client?.address || '',
+      log: (what, e) => console.error(what, e && e.message),
+    });
+    mirror.start();
+    createInbox({
+      store,
+      dir: path.join(app.getPath('userData'), 'inbox'),
+      apply: async (req) => {
+        try { return await shareClient.call('/api/inbox', { request: req }, { timeout: 60000 }); }
+        catch (e) {
+          // 본점에 닿지 못함(꺼짐·연결 끊김): 요청을 두고 나중에 다시. 본점이 받은 뒤 거절한 것은 결과로 남긴다
+          // 연결 문제(offline·unpaired·cert 같은 글자 코드)나 인증 거절(401·403)은 나중에 다시, 그 밖의 응답(400·500)은 실패로 남김
+          if (e && (typeof e.code === 'string' || e.code === 401 || e.code === 403)) e.retry = true;
+          throw e;
+        }
+      },
+      onChanged: () => { mirror?.changed('PurchaseItem'); mirror?.changed('Vendor'); mirror?.changed('PartNickname'); },
+      log: (what, e) => console.error(what, e),
+    }).start();
   } else {
+    deactivateMirror(mirrorDir);   // 지점이 아니면 예전 복사본을 위젯이 쓰지 않게
     if (shareConfig.get().mode === 'host') startShareHost();
     // 매입 받기 함: PhotoDrop 같은 다른 프로그램이 놓고 간 매입 요청을 받아 넣는다(덮어쓰기·중복 없음).
     // 지점 PC에서는 쓰지 않는다(본점 PC에 놓아야 한다).
