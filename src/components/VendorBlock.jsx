@@ -12,6 +12,7 @@ import { won } from '@/lib/format';
 import ItemLinksEditor from '@/components/ItemLinksEditor';
 import ItemPastPurchases from '@/components/ItemPastPurchases';
 import ItemCheaperAlert from '@/components/ItemCheaperAlert';
+import ItemCautionCard from '@/components/ItemCautionCard';
 import ItemSpecsEditor from '@/components/ItemSpecsEditor';
 import { ItemNicknamesInput } from '@/components/PartNicknames';
 import { formItemKey } from '@/lib/item-links';
@@ -132,6 +133,7 @@ export default function VendorBlock({ block, index = 0, vendors = [], onChange, 
               <Trash2 className="h-4 w-4" />
             </button>
             <ItemFlagRow partKey={formItemKey(item)} className="col-span-2 md:col-span-8" />
+            <ItemCautionCard item={item} className="col-span-2 md:col-span-8" />
             <ItemCheaperAlert item={item} />
             <div className="col-span-2 grid gap-3 rounded-lg bg-[#F8FAFC] p-2 md:col-span-8 md:grid-cols-[minmax(170px,auto)_1fr_1fr] md:items-end">
               <PartPhotoInput value={item.image_url || ''} onChange={url=>updateItem(item.key,{image_url:url})} />

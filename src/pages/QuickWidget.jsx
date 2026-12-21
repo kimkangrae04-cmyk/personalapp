@@ -116,8 +116,9 @@ function NotesTab({ tick, practitioner, onCaution }) {
   const partRef = useRef(null);
   // 실무자 모드: 치는 품번이 현장 주의 묶음에 있으면 주의 카드를 띄운다
   const cautionGroups = useCautionGroups();
-  const cautions = useMemo(() => (practitioner && (draft.part_no || '').trim()
-    ? groupsForPart(cautionGroups, { key: draft.manufacturer ? partKey(draft) : '', part_no: draft.part_no }) : []), [practitioner, cautionGroups, draft.part_no, draft.manufacturer]);
+  // 주의사항은 실무자 모드와 상관없이 늘 띄운다(실무자 모드는 주의 탭·만들기 버튼만 켠다)
+  const cautions = useMemo(() => ((draft.part_no || '').trim()
+    ? groupsForPart(cautionGroups, { key: draft.manufacturer ? partKey(draft) : '', part_no: draft.part_no }) : []), [cautionGroups, draft.part_no, draft.manufacturer]);
   const [checked, setChecked] = useState({});
   const cautionIds = cautions.map((g) => g.id).join(',');
   useEffect(() => { setChecked({}); }, [cautionIds, draft.part_no]);
@@ -205,7 +206,7 @@ function NotesTab({ tick, practitioner, onCaution }) {
           <PartAutocomplete value={draft.product_name} field="product_name" vendor={draft.vendor_name} onChange={(v) => set({ product_name: v })}
             onSelect={(c) => { const p = candidatePatch(c); setDraft((d) => ({ ...d, ...p, quantity: d.quantity || '1', unit_price: d.unit_price || p.unit_price, memo: d.memo })); focusQty(); }} placeholder="제품명" className={field} compact />
         </div>
-        {cautions.length > 0 && <CautionCard groups={cautions} selfNo={draft.part_no} checked={checked} onCheck={toggleCheck} onEdit={(g) => onCaution({ group: g })} />}
+        {cautions.length > 0 && <CautionCard groups={cautions} selfNo={draft.part_no} selfKey={draft.manufacturer ? partKey(draft) : ''} checked={checked} onCheck={toggleCheck} onEdit={practitioner ? (g) => onCaution({ group: g }) : undefined} title="부품 주의사항" />}
         {practitioner && !cautions.length && (draft.part_no || draft.product_name).trim() && <button type="button" onClick={() => onCaution({ part: { part_no: draft.part_no, manufacturer: draft.manufacturer, product_name: draft.product_name } })}
           className="inline-flex items-center gap-1 rounded-md px-1 text-[12px] font-medium text-[#7A4B00] hover:bg-[#FFF4DB]"><AlertTriangle className="h-3.5 w-3.5" />이 부품 주의사항 만들기</button>}
         {draft.manufacturer && <p className="-mt-0.5 px-0.5 text-[11.5px] text-[#6B7684]">제조사 <b className="font-medium text-[#3F4954]">{draft.manufacturer}</b>{draft.oem_part_no && <> · OEM {draft.oem_part_no}</>}</p>}

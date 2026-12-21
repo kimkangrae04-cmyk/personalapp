@@ -34,13 +34,19 @@ export function groupsForPart(groups, { key, part_no } = {}) {
   return groups.filter((g) => g.parts.some((p) => (key && p.key === key) || (no && no.length >= 4 && looseNo(p.part_no) === no)));
 }
 
+/** 묶음 안에서 이 부품 자리(구분 글자를 보려고) */
+export function selfInGroup(group, { key, part_no } = {}) {
+  const no = looseNo(part_no);
+  return group.parts.find((p) => key && p.key === key) || group.parts.find((p) => no && looseNo(p.part_no) === no) || null;
+}
+
 export async function saveCautionGroup(group) {
   const me = await getMyProfile().catch(() => null);
   const data = {
     name: String(group.name || '').trim().slice(0, 60),
     note: String(group.note || '').trim().slice(0, 2000),
     checks: (group.checks || []).map((c) => String(c).trim()).filter(Boolean).slice(0, 10),
-    parts: (group.parts || []).map((p) => ({ key: p.key, part_no: p.part_no || '', manufacturer: p.manufacturer || '', product_name: p.product_name || '' })),
+    parts: (group.parts || []).map((p) => ({ key: p.key, part_no: p.part_no || '', manufacturer: p.manufacturer || '', product_name: p.product_name || '', label: String(p.label || '').trim().slice(0, 40) })),
     images: (group.images || []).filter((i) => i?.url).map((i) => ({ url: i.url, caption: String(i.caption || '').slice(0, 80) })).slice(0, 12),
     sort_order: Number(group.sort_order) || 0,
     updated_at: new Date().toISOString(),
@@ -48,7 +54,8 @@ export async function saveCautionGroup(group) {
     updated_by_color: me?.color || '',
   };
   if (!data.name) throw new Error('묶음 이름을 적어 주세요.');
-  if (!data.note) throw new Error('현장 조달 주의사항을 적어 주세요.');
+  if (!data.note) throw new Error('주의사항을 적어 주세요.');
+  if (!data.parts.length) throw new Error('주의사항을 붙일 부품을 하나 이상 넣어 주세요.');
   const saved = group.id ? await base44.entities.CautionGroup.update(group.id, data) : await base44.entities.CautionGroup.create(data);
   await queryClientInstance.invalidateQueries({ queryKey: CAUTION_QUERY });
   return saved;

@@ -5,6 +5,7 @@ import { loadAll, loadReturns } from '@/lib/catalog';
 import { partKey } from '@/lib/parts';
 import { queryClientInstance } from '@/lib/query-client';
 import { hasOemBadge, usePartBadges } from '@/lib/part-badges';
+import { useCautionGroups } from '@/lib/caution-groups';
 
 // 부품 경고 표시
 // · 노란 테두리(반품 주의): 서로 다른 날짜에 2번 이상 반품한 부품. 자동으로 붙는다.
@@ -77,12 +78,18 @@ export function usePartFlags() {
   const hazards = usePartHazards();
   const returns = usePartReturnDates();
   const badges = usePartBadges();
+  const cautionGroups = useCautionGroups();
+  const cautionByKey = useMemo(() => {
+    const m = new Map();
+    for (const g of cautionGroups) for (const p of g.parts) if (p.key) { if (!m.has(p.key)) m.set(p.key, []); m.get(p.key).push({ group: g, label: p.label || '' }); }
+    return m;
+  }, [cautionGroups]);
   return useMemo(() => (key) => {
     const hazard = hazards.get(key) || null;
     const dates = returns.get(key) || [];
     const warnReturns = dates.length >= RETURN_WARN_COUNT ? dates : [];
-    return { hazard, returns: warnReturns, level: hazard ? 'red' : warnReturns.length ? 'yellow' : '', oem: hasOemBadge(badges.get(key)) };
-  }, [hazards, returns, badges]);
+    return { hazard, returns: warnReturns, level: hazard ? 'red' : warnReturns.length ? 'yellow' : '', oem: hasOemBadge(badges.get(key)), cautions: cautionByKey.get(key) || [] };
+  }, [hazards, returns, badges, cautionByKey]);
 }
 
 /** 테두리 색(카드 · 미리보기) */

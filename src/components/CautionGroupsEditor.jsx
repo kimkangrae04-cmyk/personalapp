@@ -69,10 +69,10 @@ export function CautionGroupForm({ initial, onClose, onSaved, onDeleted, compact
   return <>
     <section className="space-y-4 rounded-xl border border-[#E6E8EC] p-4">
       <label className="block text-[13px] font-semibold">묶음 이름
-        <input value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="예: MAN 51.0630x 계열" className={input + ' mt-1.5'} />
+        <input value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="예: 81.96210 고무 경도 차이" className={input + ' mt-1.5'} />
       </label>
-      <label className="block text-[13px] font-semibold">현장 조달 주의사항 <span className="font-normal text-[#5F6873]">· 위젯에 그대로 보입니다</span>
-        <textarea value={draft.note} onChange={(e) => set({ note: e.target.value })} rows={3} placeholder="예: 카탈로그에는 완전한 대응품으로 나오지만 실물은 규격과 형상이 다릅니다. 실물을 대조하세요." className="mt-1.5 w-full rounded-lg border border-[#D8DDE3] px-3 py-2 text-[14px] leading-6" />
+      <label className="block text-[13px] font-semibold">주의사항 <span className="font-normal text-[#5F6873]">· 매입 등록·빠른 매입·부품 찾기·PhotoDrop에 그대로 보입니다</span>
+        <textarea value={draft.note} onChange={(e) => set({ note: e.target.value })} rows={3} placeholder="예: 같은 부품으로 쓰기 쉽지만 경도가 다릅니다. 0577·0571은 44 ShA, 0620은 50 ShA라 섞어 쓰면 안 됩니다." className="mt-1.5 w-full rounded-lg border border-[#D8DDE3] px-3 py-2 text-[14px] leading-6" />
       </label>
 
       <div className={compact ? 'space-y-4' : 'grid gap-5 lg:grid-cols-2'}>
@@ -98,7 +98,7 @@ function Checks({ checks, onChange }) {
   const [text, setText] = useState('');
   const add = () => { const t = text.trim(); if (!t) return; onChange([...checks, t].slice(0, 10)); setText(''); };
   return <div className="space-y-2">
-    <p className="text-[13px] font-semibold">현장 확인 항목 <span className="font-normal text-[#5F6873]">· 위젯에서 체크</span></p>
+    <p className="text-[13px] font-semibold">현장 확인 항목 <span className="font-normal text-[#5F6873]">· 입력 화면에서 체크</span></p>
     {checks.map((c, i) => <div key={i} className="flex items-center gap-2 rounded-lg border border-[#E6E8EC] px-3 py-2 text-[13.5px]">
       <span className="min-w-0 flex-1">{c}</span>
       <button type="button" aria-label={`'${c}' 빼기`} onClick={() => onChange(checks.filter((_, j) => j !== i))} className="rounded p-1 text-[#6B7684] hover:text-[#B23B2E]"><X className="h-4 w-4" /></button>
@@ -157,7 +157,7 @@ function PartsPicker({ parts, onChange, newPart }) {
   }, [all, q, parts, classes, nicks]); // eslint-disable-line react-hooks/exhaustive-deps
   const add = (p) => { onChange([...parts, { key: p.key, part_no: p.part_no, manufacturer: p.manufacturer, product_name: p.product_name }]); };
   return <div className="space-y-2">
-    <p className="text-[13px] font-semibold">묶은 부품 {parts.length}</p>
+    <p className="text-[13px] font-semibold">묶은 부품 {parts.length} <span className="font-normal text-[#5F6873]">· 부품마다 '구분'에 차이를 적으면 카드에 함께 보입니다</span></p>
     <label className="flex h-10 items-center gap-2 rounded-lg border border-[#D8DDE3] px-3">
       <Search className="h-4 w-4 text-[#6B7684]" />
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="품번 · 제품명 · 거래처 · 제조사 · 종류로 찾아 넣기" aria-label="부품 찾아 넣기" className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none" />
@@ -179,6 +179,9 @@ function PartsPicker({ parts, onChange, newPart }) {
     {parts.map((p) => <div key={p.key} className="flex items-center gap-2 rounded-lg border border-[#E6E8EC] px-3 py-2">
       <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-semibold">{p.part_no || p.product_name}</span>
         <span className="block truncate text-[12px] text-[#5F6873]">{[p.manufacturer, p.part_no && p.product_name, typeOf(p.key)].filter(Boolean).join(' · ') || '-'}</span></span>
+      <input value={p.label || ''} onChange={(e) => onChange(parts.map((x) => (x.key === p.key ? { ...x, label: e.target.value } : x)))} maxLength={40}
+        aria-label={`${p.part_no || p.product_name} 구분`} placeholder="구분 (예: 44 ShA)" title="이 부품만의 차이: 경도·길이·규격 등. 주의 카드에 부품마다 보입니다."
+        className="h-8 w-[118px] shrink-0 rounded-md border border-[#D8DDE3] px-2 text-[12.5px]" />
       <button type="button" aria-label="묶음에서 빼기" onClick={() => onChange(parts.filter((x) => x.key !== p.key))} className="rounded p-1 text-[#6B7684] hover:text-[#B23B2E]"><X className="h-4 w-4" /></button>
     </div>)}
   </div>;
