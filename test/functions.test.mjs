@@ -10,8 +10,14 @@ const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'tm-fn-')));
 store.create('PurchaseItem', { purchase_date: '2026-12-01', vendor_name: '오토만', part_no: '81.46610-6836', manufacturer: 'SEM', product_name: '드레그 링크', quantity: 2, unit_price: 100000, oem_part_nos: ['81.46610-6837'] });
 const ledger = await functions.run('purchaseLedgerExport', { mode: 'date', date: '2026-12-01' }, { store });
 assert.ok(ledger.base64 && ledger.count === 1, JSON.stringify(ledger).slice(0, 200));
-const sheet = strFromU8(unzipSync(Buffer.from(ledger.base64, 'base64'))['xl/worksheets/sheet1.xml']);
-assert.ok(sheet.includes('81.46610-6837'));
+const zip = unzipSync(Buffer.from(ledger.base64, 'base64'));
+const sheet = strFromU8(zip['xl/worksheets/sheet1.xml']);
+const strings = strFromU8(zip['xl/sharedStrings.xml']);
+assert.ok(strings.includes('81.46610-6837'));
+assert.ok(!sheet.includes('inlineStr'), '옛 엑셀 호환: 글자는 공유 문자열 표로');
+// 직접 인쇄용 HTML
+const html = await functions.run('purchaseLedgerExport', { mode: 'date', date: '2026-12-01', format: 'html' }, { store });
+assert.ok(html.html.includes('81.46610-6836') && html.html.includes('81.46610-6837') && html.count === 1);
 // 회사 양식은 저장소에 없다: 양식이 없으면 안내 문구, test/.templates 에 있으면 실제로 만들어 본다
 const { createTemplates } = require('../electron/templates.cjs');
 const emptyTemplates = createTemplates(fs.mkdtempSync(path.join(os.tmpdir(), 'tm-tpl-')));
