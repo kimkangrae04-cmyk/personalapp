@@ -10,7 +10,7 @@ const functions = require('./functions/index.cjs');
 const { createTemplates } = require('./templates.cjs');
 const { setupUpdater } = require('./updater.cjs');
 const { createWidgetHost } = require('./widget.cjs');
-const { createInbox, applyRequest } = require('./inbox.cjs');
+const { createInbox, applyRequest, changedEntities } = require('./inbox.cjs');
 const { createMirror, deactivateMirror, pageAll } = require('./mirror.cjs');
 const share = require('./share.cjs');
 
@@ -186,8 +186,8 @@ async function startShareHost() {
       backup: (settings) => backupJson(settings),
       // 지점에서 넘어온 PhotoDrop 위젯 매입 요청: 본점의 받기 함과 똑같이 넣고 디스크에 저장
       inbox: (req) => {
-        const r = applyRequest(store, req);
-        if ((r.created || []).length || (r.vendors || []).some((v) => !v.existed) || (r.nicknames || []).some((n) => n.changed)) store.flush();
+        const r = applyRequest(store, req, undefined, { save: saveUpload });
+        if (changedEntities(r).length) store.flush();
         return r;
       },
     },
@@ -549,7 +549,7 @@ app.whenReady().then(() => {
           throw e;
         }
       },
-      onChanged: () => { mirror?.changed('PurchaseItem'); mirror?.changed('Vendor'); mirror?.changed('PartNickname'); },
+      onChanged: (entities) => { for (const e of entities) mirror?.changed(e); },
       log: (what, e) => console.error(what, e),
     }).start();
   } else {
@@ -560,9 +560,11 @@ app.whenReady().then(() => {
     createInbox({
       store,
       dir: path.join(app.getPath('userData'), 'inbox'),
-      // 매입·거래처·부품 닉네임이 바뀔 수 있다: 이 PC 화면과 (사업장 공유 중이면) 다른 PC에 모두 알린다
-      onChanged: () => {
-        for (const [entity, method] of [['PurchaseItem', 'create'], ['Vendor', 'create'], ['PartNickname', 'update']]) {
+      save: saveUpload,
+      // 바뀐 표(매입·거래처·부품 닉네임·부품 사진): 이 PC 화면과 (사업장 공유 중이면) 다른 PC에 모두 알린다
+      onChanged: (entities) => {
+        for (const entity of entities) {
+          const method = 'create';
           notifyWindows({ entity, method });
           shareHost?.broadcast({ type: 'db', entity, method, from: 'host' });
         }

@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const dgram = require('dgram');
 const { Readable } = require('stream');
+const { changedEntities } = require('./inbox.cjs');
 
 const PORT = 47123;
 const FIND_PORT = 47124; // 가게 네트워크에서 본점 찾기(주소가 바뀌었을 때)
@@ -258,11 +259,7 @@ function createHost({ config, handlers, askApproval, onClientsChanged = () => {}
       case '/api/inbox': {
         if (!handlers.inbox || !body.request || typeof body.request !== 'object') throw httpError(400, '잘못된 요청입니다.');
         const result = handlers.inbox(body.request);
-        const changedEntities = [];
-        if ((result.created || []).length) changedEntities.push('PurchaseItem');
-        if ((result.vendors || []).some((v) => !v.existed)) changedEntities.push('Vendor');
-        if ((result.nicknames || []).some((n) => n.changed)) changedEntities.push('PartNickname');
-        for (const entity of changedEntities) {
+        for (const entity of changedEntities(result)) {
           const ev = { type: 'db', entity, method: 'create', from: 'host' };   // 보낸 지점도 화면·복사본을 다시 읽도록 'host'로
           broadcast(ev); onRemoteWrite(ev);
         }

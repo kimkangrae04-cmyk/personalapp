@@ -97,6 +97,22 @@ export async function addExtraPartImage(partKey, fileUrl) {
   invalidatePartImages();
 }
 
+/** 추가 사진을 대표로 정한다. 지금 대표 사진은 사라지지 않고 추가 사진으로 남는다. */
+export async function promotePartImage(partKey, fileUrl, cover) {
+  if (cover && cover !== fileUrl) {
+    const page = await base44.entities.PartImage.filter({ part_key: partKey }, { limit: 500 });
+    if (!(page?.items || []).some((r) => r.extra && r.file_url === cover)) await base44.entities.PartImage.create({ part_key: partKey, file_url: cover, extra: true });
+  }
+  await setPartImage(partKey, fileUrl);
+}
+
+/** 추가 사진 하나를 목록에서 뺀다(대표 사진은 그대로). */
+export async function removeExtraPartImage(partKey, fileUrl) {
+  const page = await base44.entities.PartImage.filter({ part_key: partKey }, { limit: 500 });
+  for (const row of (page?.items || []).filter((r) => r.extra && r.file_url === fileUrl)) await base44.entities.PartImage.delete(row.id);
+  invalidatePartImages();
+}
+
 export async function attachPartImages(entries) {
   const latest = new Map();
   for (const { part_key, file_url } of entries || []) if (part_key && file_url) latest.set(part_key, file_url);

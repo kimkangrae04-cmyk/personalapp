@@ -31,7 +31,7 @@ export default function AppLayout() {
   // 빠른 매입 위젯에서 기록이 바뀌면 알려 준다(입력 중인 화면을 갑자기 다시 불러오지 않도록 새로고침은 사용자가 누른다)
   const [outside, setOutside] = useState(false);
   useEffect(() => {
-    const offDb = local?.onDbChanged?.((info) => { queryClientInstance.invalidateQueries(); if (info?.entity !== 'QuickNote') setOutside(info?.remote ? 'remote' : 'widget'); });
+    const offDb = local?.onDbChanged?.((info) => { queryClientInstance.invalidateQueries(); if (info?.entity !== 'QuickNote' && info?.entity !== 'PartImage') setOutside(info?.remote ? 'remote' : 'widget'); });
     // 위젯의 '거래 관리자에서 보기': 그 화면으로 옮긴다(이미 그 화면이면 다시 불러와 새 기록을 보인다)
     const offNav = local?.onNavigate?.((route) => { if (!route) return; setOutside(false); if (window.location.hash === '#' + route) reloadApp(); else navigate(route); });
     return () => { offDb?.(); offNav?.(); };
