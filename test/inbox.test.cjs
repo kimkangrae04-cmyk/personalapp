@@ -163,6 +163,17 @@ assert.equal(applyRequest(s, { request_id: 'pd-test-0014', nicknames: [{ part_ke
   const m2 = createMirror({ dir: mdir, entities: ['PurchaseItem'], delay: 5, every: 1e9, list: async () => ({ items: [] }) });
   m2.refreshAll(); await new Promise((r) => setTimeout(r, 30)); m2.stop();
   assert.equal(JSON.parse(fs.readFileSync(path.join(mdir, 'PurchaseItem.json'), 'utf8')).length, 2);
+  // 부품 사진: 표에 적힌 사진 파일도 받는다 (이미 있는 것·이상한 이름은 건너뜀)
+  const got2 = [];
+  const m3 = createMirror({ dir: mdir, entities: ['PartImage'], delay: 5, every: 1e9,
+    list: async () => [{ part_key: 'k', file_url: 'tmfile://local/a.jpg' }, { part_key: 'k', file_url: 'tmfile://local/../x.jpg' }, { part_key: 'k', file_url: 'https://x/y.jpg' }, { part_key: 'k2', file_url: 'tmfile://local/none.jpg' }],
+    file: async (n) => { got2.push(n); return n === 'none.jpg' ? null : Buffer.from('사진'); } });
+  m3.refreshAll(); await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(got2, ['a.jpg', 'none.jpg']);
+  assert.equal(fs.readFileSync(path.join(mdir, 'files', 'a.jpg'), 'utf8'), '사진');
+  assert.ok(!fs.existsSync(path.join(mdir, 'files', 'none.jpg')));
+  m3.changed('PartImage'); await new Promise((r) => setTimeout(r, 60)); m3.stop();
+  assert.deepEqual(got2, ['a.jpg', 'none.jpg', 'none.jpg']);   // 받은 사진은 다시 받지 않는다
   // 지점 연결을 끊으면 위젯이 쓰지 않게
   m.stop(); deactivateMirror(mdir);
   assert.equal(JSON.parse(fs.readFileSync(path.join(mdir, '.mirror.json'), 'utf8')).active, false);

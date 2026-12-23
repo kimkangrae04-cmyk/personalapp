@@ -12,7 +12,10 @@ const path = require('path');
 const MIRROR_ENTITIES = [
   'PurchaseItem', 'Vendor', 'Manufacturer', 'ManualPart', 'PartClass', 'PartCompatibility',
   'PartHazard', 'PartNickname', 'PartOem', 'PartSpec', 'PartStockNeed', 'PriceQuote', 'CautionGroup',
+  'PartImage',
 ];
+
+const FILE_SCHEME = 'tmfile://local/';
 
 function writeAtomic(file, text) {
   const tmp = file + '.tmp';
@@ -21,7 +24,8 @@ function writeAtomic(file, text) {
 }
 
 // list(entity) → Promise<rows[]> : 본점에서 표 전체를 받아 오는 함수
-function createMirror({ dir, list, host = () => '', entities = MIRROR_ENTITIES, log = () => {}, delay = 1200, every = 10 * 60 * 1000 }) {
+// file(name) → Promise<Buffer|null> : 본점의 부품 사진 파일 하나 (주면 PartImage에 적힌 사진을 files 폴더에 받아 둔다)
+function createMirror({ dir, list, file = null, host = () => '', entities = MIRROR_ENTITIES, log = () => {}, delay = 1200, every = 10 * 60 * 1000 }) {
   fs.mkdirSync(dir, { recursive: true });
   const marker = path.join(dir, '.mirror.json');
   const pending = new Set();
@@ -29,6 +33,27 @@ function createMirror({ dir, list, host = () => '', entities = MIRROR_ENTITIES, 
 
   function mark(active) {
     try { writeAtomic(marker, JSON.stringify({ active, host: host(), updated: Date.now(), entities })); } catch (e) { log('mirror marker', e); }
+  }
+
+  // 부품 사진: 아직 없는 것만 한 장씩 받는다. 못 받은 것은 다음에 다시
+  let photosBusy = false;
+  async function pullPhotos(rows) {
+    if (!file || photosBusy) return;
+    photosBusy = true;
+    try {
+      const at = path.join(dir, 'files');
+      fs.mkdirSync(at, { recursive: true });
+      const names = new Set(rows.map((r) => String(r?.file_url || '')).filter((u) => u.startsWith(FILE_SCHEME)).map((u) => u.slice(FILE_SCHEME.length)));
+      let fails = 0;
+      for (const name of names) {
+        if (stopped) return;
+        if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(name) || fs.existsSync(path.join(at, name))) continue;
+        try {
+          const bytes = await file(name);
+          if (bytes?.length) writeAtomic(path.join(at, name), bytes);
+        } catch (e) { log('mirror photo ' + name, e); if (++fails >= 3) { pending.add('PartImage'); return; } }   // 본점이 꺼진 듯하면 그만
+      }
+    } finally { photosBusy = false; }
   }
 
   async function pull(names) {
@@ -41,6 +66,7 @@ function createMirror({ dir, list, host = () => '', entities = MIRROR_ENTITIES, 
         if (!Array.isArray(rows)) throw new Error(name + ': 목록이 아닌 답');
         writeAtomic(path.join(dir, name + '.json'), JSON.stringify(rows));
         ok++;
+        if (name === 'PartImage') pullPhotos(rows).catch((e) => log('mirror photos', e));   // 사진은 뒤에서 (표 받기를 막지 않게)
       } catch (e) { log('mirror ' + name, e); pending.add(name); }   // 본점이 꺼져 있으면 다음에 다시
     }
     if (ok) mark(true);
