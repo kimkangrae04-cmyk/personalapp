@@ -1,5 +1,5 @@
 import { usePartSpecs } from '@/lib/part-spec-store';
-import { formatSpec } from '@/lib/part-specs';
+import { displaySpecs, formatSpec } from '@/lib/part-specs';
 
 /**
  * 부품 스펙 작은 배지(부품 카드·목록용). 방향(L/R)은 진하게 먼저, 나머지는 연하게.
@@ -7,7 +7,7 @@ import { formatSpec } from '@/lib/part-specs';
  */
 export default function SpecBadges({ partKey, max = 3, className = '' }) {
   const all = usePartSpecs();
-  const specs = all.get(partKey)?.specs || [];
+  const specs = displaySpecs(all.get(partKey)?.specs || []);
   if (!specs.length) return null;
   const direction = specs.find((s) => s.key === 'direction' && s.values?.length);
   const rest = specs.filter((s) => s !== direction);

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronDown, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import SpecsEditor from '@/components/SpecsEditor';
 import { usePartSpecs } from '@/lib/part-spec-store';
-import { cleanSpecs, formatSpec } from '@/lib/part-specs';
+import { cleanSpecs, displaySpecs, formatSpec } from '@/lib/part-specs';
 import { formItemKey } from '@/lib/item-links';
 
 /**
@@ -23,7 +23,7 @@ export default function ItemSpecsEditor({ item, onChange }) {
       {shown.length > 0 && <span className="rounded-full bg-[#13406E] px-1.5 text-[11px] text-white">{shown.length}</span>}
       {item.specs !== undefined && <span className="text-[11px] font-normal text-[#A5620C]">· 저장할 때 부품 스펙에 반영</span>}
     </button>
-    {!open && shown.length > 0 && <span className="ml-1 text-[12px] text-[#8A93A0]">{shown.map((s) => s.label + ' ' + formatSpec(s)).join(' · ')}</span>}
+    {!open && shown.length > 0 && <span className="ml-1 text-[12px] text-[#8A93A0]">{displaySpecs(shown).map((s) => s.label + ' ' + formatSpec(s)).join(' · ')}</span>}
     {open && <div className="mt-1.5 rounded-lg border border-[#E6E8EC] bg-white p-2.5">
       {!key && <p className="mb-2 text-[12px] text-amber-800">품번이나 제품명을 먼저 입력해 주세요.</p>}
       {stored.length > 0 && item.specs === undefined && <p className="mb-2 text-[11.5px] text-[#8A93A0]">이 부품에 저장된 스펙입니다. 고치면 매입을 저장할 때 함께 바뀝니다.</p>}
