@@ -527,6 +527,12 @@ app.whenReady().then(() => {
       dir: mirrorDir,
       // 표 전체를 쪽 나눠 받는다 (filter는 한 번에 최대 5000줄)
       list: (entity) => pageAll((opts) => shareClient.call('/api/db', { method: 'filter', entity, args: [{}, opts] }, { timeout: 60000 })),
+      file: async (name) => {
+        const res = await shareClient.fileResponse(name);
+        if (res.status === 404) return null;   // 본점에도 없는 사진
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return Buffer.from(await res.arrayBuffer());
+      },
       host: () => shareConfig.get().client?.hostName || shareConfig.get().client?.address || '',
       log: (what, e) => console.error(what, e && e.message),
     });
