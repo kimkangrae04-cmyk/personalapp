@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
-import { SPEC_TYPES, specType } from '@/lib/part-specs';
+import { SPEC_TYPES, displaySpecs, specType } from '@/lib/part-specs';
 import { useCustomSpecLabels, useSpecHistory } from '@/lib/part-spec-store';
 
 const chip = (on) => 'rounded-full border px-2.5 py-1 text-[12.5px] transition ' + (on ? 'border-[#13406E] bg-[#13406E] text-white' : 'border-[#DDE1E7] bg-white text-[#3F4954] hover:border-[#13406E]');
@@ -97,9 +97,10 @@ export default function SpecsEditor({ value = [], onChange, disabled, history: g
 }
 
 /** 스펙 보기(상세 팝업) */
-export function SpecsView({ specs = [] }) {
+export function SpecsView({ specs: raw = [] }) {
+  const specs = displaySpecs(raw);
   if (!specs.length) return <p className="text-[12.5px] text-[#8A93A0]">등록된 스펙이 없습니다.</p>;
   return <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
-    {specs.map((s, i) => { const type = specType(s.key); if (!(s.values || []).length) return <div key={i} className="flex text-[13px]"><dt className="rounded-md bg-[#EEF3F9] px-2 py-0.5 font-medium text-[#13406E]">{s.label}</dt></div>; return <div key={i} className="flex gap-2 text-[13px]"><dt className="w-24 shrink-0 text-[#8A93A0]">{s.label}</dt><dd className="min-w-0 font-medium text-[#16202A]">{type.kind === 'choice' && s.key === 'direction' ? <span className="rounded bg-[#13406E] px-1.5 py-0.5 text-[12px] text-white">{s.values[0]}</span> : s.values.join(', ') + (type.unit ? ' ' + type.unit : '')}</dd></div>; })}
+    {specs.map((s, i) => { const type = specType(s.key); if (!(s.values || []).length) return <div key={i} className="flex text-[13px]"><dt className="rounded-md bg-[#EEF3F9] px-2 py-0.5 font-medium text-[#13406E]">{s.label}</dt></div>; return <div key={i} className="flex gap-2 text-[13px]"><dt className="w-24 shrink-0 text-[#8A93A0]">{s.label}</dt><dd className="min-w-0 font-medium text-[#16202A]">{type.kind === 'choice' && s.key === 'direction' ? <span className="rounded bg-[#13406E] px-1.5 py-0.5 text-[12px] text-white">{s.values[0]}</span> : s.values.join(', ') + ((s.unit || type.unit) ? ' ' + (s.unit || type.unit) : '')}</dd></div>; })}
   </dl>;
 }

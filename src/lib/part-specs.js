@@ -50,8 +50,25 @@ export function cleanSpecs(list) {
 }
 
 export function formatSpec(spec) {
-  const type = specType(spec.key);
-  return (spec.values || []).join(', ') + (type.unit && spec.values?.length ? ' ' + type.unit : '');
+  const unit = spec.unit || specType(spec.key).unit;
+  return (spec.values || []).join(', ') + (unit && spec.values?.length ? ' ' + unit : '');
+}
+
+// 치수: 내경·외경·두께 중 두 개 이상 있으면 보여 줄 때 한 칸으로 합친다(저장은 따로)
+const DIM_KEYS = ['inner', 'outer', 'thickness'];
+/** 보여 주기용 스펙 목록: 치수 둘 이상이면 { key:'dims', label:'내경×외경×두께', values:['85 × 150 × 20'] } 하나로(첫 치수 자리에) */
+export function displaySpecs(list) {
+  const specs = Array.isArray(list) ? list : [];
+  const dims = DIM_KEYS.map((k) => specs.find((s) => s.key === k && s.values?.length)).filter(Boolean);
+  if (dims.length < 2) return specs;
+  const merged = { key: 'dims', label: dims.map((s) => s.label).join('×'), values: [dims.map((s) => s.values[0]).join(' × ')], unit: 'mm', parts: dims };
+  const out = [];
+  let placed = false;
+  for (const s of specs) {
+    if (dims.includes(s)) { if (!placed) { out.push(merged); placed = true; } continue; }
+    out.push(s);
+  }
+  return out;
 }
 
 /** 비교용 문자열(바뀌었는지 볼 때) */
