@@ -112,6 +112,23 @@ assert.equal(applyRequest(s, { request_id: 'pd-test-0014', nicknames: [{ part_ke
   assert.equal(send('pd-photo-4', [{ part_key: k1, ref: 'x5', base64: jpg }], {}).ok, false);
   assert.equal(ps.table('InboxPhoto').length, 2);
 }
+// 매입 기록의 거래처만 바꾸기: 나머지 칸은 그대로, 그사이 바뀐 기록은 고치지 않는다
+{
+  const vs = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'tm-vend-')));
+  vs.create('Vendor', { name: '원오토' }); vs.create('Vendor', { name: '대덕' });
+  const a = vs.create('PurchaseItem', { purchase_date: '2026-12-24', vendor_name: '대덕', part_no: 'A-1', product_name: '센서', manufacturer: 'WABCO', quantity: 3, unit_price: 1000, memo: '택배', oem_part_nos: ['1'] });
+  const b = vs.create('PurchaseItem', { purchase_date: '2026-12-24', vendor_name: '오토만', part_no: 'B-2', quantity: 1, unit_price: 5 });
+  const move = (list) => applyRequest(vs, { request_id: 'pd-vendor-1', source: 'PhotoDrop', vendor_changes: list }, '2026-12-24');
+  const r1 = move([{ id: a.id, from: '대덕', to: ' 원오토 ' }]);
+  assert.equal(r1.ok, true); assert.deepEqual(changedEntities(r1), ['PurchaseItem']);
+  const { updated_date: u1, ...after } = vs.get('PurchaseItem', a.id), { updated_date: u0, ...before } = a;
+  assert.ok(u1 && u0); assert.deepEqual(after, { ...before, vendor_name: '원오토' });
+  assert.equal(move([{ id: a.id, from: '대덕', to: '원오토' }]).vendor_changes[0].changed, false, '같은 요청을 다시 해도 괜찮다');
+  const r2 = move([{ id: b.id, from: '대덕', to: '원오토' }, { id: 'none', from: 'x', to: '원오토' }, { id: b.id, from: '오토만', to: '' }, { id: b.id, from: '오토만', to: '미정' }]);
+  assert.equal(r2.ok, false); assert.equal(r2.errors.length, 4); assert.equal(vs.get('PurchaseItem', b.id).vendor_name, '오토만'); assert.deepEqual(changedEntities(r2), []);
+  const r3 = move([{ id: a.id, from: '원오토', to: '새상사' }, { id: b.id, from: '오토만', to: '새상사' }]);
+  assert.deepEqual(changedEntities(r3), ['PurchaseItem', 'Vendor']); assert.equal(vs.table('Vendor').filter((v) => v.name === '새상사').length, 1);
+}
 (async () => {
   const cdir = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-client-'));
   const seen = []; let mode = 'ok';
