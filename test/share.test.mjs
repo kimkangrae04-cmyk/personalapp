@@ -22,7 +22,7 @@ const handlers = {
   tls: async () => tls, version: () => '1.0.0', name: () => '본점', names: () => store.names(),
   db: (m, e, a) => store[m](e, ...a), count: () => ({}), fn: async () => ({ ok: true }),
   upload: () => ({}), filePath: () => null, templates: { info: () => ({}), save() {}, remove() {} }, backup: () => '{}',
-  inbox: (req) => applyRequest(store, req),
+  inbox: (req) => applyRequest(store, req, undefined, { save: () => ({ file_url: 'tmfile://local/share.jpg' }) }),
 };
 const host = share.createHost({ config: hostCfg, handlers, askApproval: async (r) => { asked.push(r); return approve; }, onRemoteWrite: (ev) => remote.push(ev), onAlert: (t) => alerts.push(t) });
 await host.start();
@@ -84,6 +84,12 @@ try {
   const ir2 = await client.call('/api/inbox', { request: { request_id: 'pd-share-1', items: [{ purchase_date: '2026-12-21', vendor_name: '테스트', part_no: 'S1', manufacturer: 'M', quantity: 2, unit_price: 1000 }] } });
   assert.equal(ir2.created.length, 0);
   assert.equal(store.table('PurchaseItem').filter((r) => r.part_no === 'S1').length, 1);
+  // 지점에서 보낸 부품 사진: 본점에 넣고 모든 PC에 알림
+  events.length = 0;
+  const ph = await client.call('/api/inbox', { request: { request_id: 'pd-share-photo', photos: [{ part_key: '["part","s1","m"]', ref: 'site#77', base64: Buffer.from([0xff, 0xd8, 0xff, 1]).toString('base64') }] } });
+  assert.equal(ph.photos[0].added, true); assert.equal(store.table('PartImage').length, 1);
+  await new Promise((res) => setTimeout(res, 300));
+  assert.ok(events.some((e) => e.entity === 'PartImage' && e.from === 'host'));
   await assert.rejects(client.call('/api/inbox', { request: 'x' }), /잘못된/);
 
   // 지점의 위젯용 복사본: 본점 표 전체를 쪽 나눠 받기 (50줄 넘게)

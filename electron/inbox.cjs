@@ -11,6 +11,10 @@
 //     "vendors": [ { "name": "디디엠 대덕", "memo": "사업자 101-01-84836" } ],   ← 거래처만 더할 때 (items 없이도 됨)
 //     "nicknames": [ { "part_key": "[\"part\",\"81.27421-0264\",\"hella\"]" (또는 part_no·manufacturer·product_name),
 //                      "add": ["일자 센서"], "remove": ["옛 이름"] } ] }   ← 부품 닉네임 더하기·빼기 (items 없이도 됨)
+//     "photos": [ { "part_key": "[\"part\",…]", "ref": "사진마다 하나뿐인 이름", "type": "image/jpeg", "base64": "…" } ]   ← 부품 사진 더하기
+//   부품 사진: 그 부품에 대표 사진이 없으면 대표로, 있으면 추가 사진(extra)으로만 넣는다. 기존 사진은 바꾸거나 지우지 않는다.
+//   한 번 넣은 ref는 InboxPhoto 표에 적어 두어, 여러 PC가 같은 사진을 보내거나 나중에 사람이 지운 뒤에도 다시 들어가지 않는다.
+//   이 기능이 있는 거래 관리자는 inbox\features.txt 에 part-photos 라고 적어 둔다(위젯은 이것을 보고 보낸다).
 //   닉네임은 거래 관리자 화면과 같은 곳(PartNickname, 부품 키마다 한 줄)에 저장한다. 목록을 통째로 바꾸지 않고
 //   더할 것·뺄 것만 받으므로, 그사이 거래 관리자에서 고친 닉네임이 지워지지 않는다.
 //
@@ -28,6 +32,28 @@ const clean = (v) => String(v ?? '').trim();
 const lower = (v) => clean(v).toLocaleLowerCase();
 const num = (v) => { const n = Number(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0; };
 const partKey = (it) => { const no = clean(it.part_no); return JSON.stringify([no ? 'part' : 'name', lower(no || it.product_name), lower(it.manufacturer)]); };
+const FEATURES = ['part-photos'];
+const MAX_PHOTO = 8 * 1024 * 1024;
+// 내용 첫머리로 사진 종류 확인 (적어 온 종류는 믿지 않는다)
+function photoType(b) {
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return ['image/jpeg', '.jpg'];
+  if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return ['image/png', '.png'];
+  if (b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return ['image/webp', '.webp'];
+  return null;
+}
+function readKey(text) {
+  try { const k = JSON.parse(String(text || '')); if (Array.isArray(k) && k.length === 3 && (k[0] === 'part' || k[0] === 'name') && k.every((x) => typeof x === 'string') && k[1]) return JSON.stringify(k); } catch { /* 아래 */ }
+  return null;
+}
+// 요청으로 바뀐 표 이름 (화면·다른 PC에 알릴 것)
+function changedEntities(r) {
+  const out = [];
+  if ((r?.created || []).length) out.push('PurchaseItem');
+  if ((r?.vendors || []).some((v) => !v.existed)) out.push('Vendor');
+  if ((r?.nicknames || []).some((n) => n.changed)) out.push('PartNickname');
+  if ((r?.photos || []).some((p) => p.added)) out.push('PartImage');
+  return out;
+}
 const HAZARD = '이 품목은 위험 품목으로 등록되었습니다. 주문이 불가합니다.';
 
 function calendarToday(now = new Date()) {
@@ -37,14 +63,16 @@ function calendarToday(now = new Date()) {
 }
 
 // 요청 하나를 저장소에 넣는다. 결과: { ok, created: [...ids], skipped: [...], errors: [...] }
-function applyRequest(store, req, today = calendarToday()) {
+// save({ name, type, bytes }) → { file_url }: 사진 파일을 저장하는 함수 (없으면 사진은 넣지 못한다)
+function applyRequest(store, req, today = calendarToday(), { save = null } = {}) {
   const out = { request_id: req.request_id, ok: true, created: [], skipped: [], errors: [], at: new Date().toISOString() };
   const id = clean(req.request_id);
   if (!/^[A-Za-z0-9_.-]{6,80}$/.test(id)) return { ...out, ok: false, errors: ['요청 번호가 올바르지 않습니다'] };
   const items = Array.isArray(req.items) ? req.items.slice(0, 50) : [];
   const newVendors = Array.isArray(req.vendors) ? req.vendors.slice(0, 20) : [];
   const nickChanges = Array.isArray(req.nicknames) ? req.nicknames.slice(0, 50) : [];
-  if (!items.length && !newVendors.length && !nickChanges.length) return { ...out, ok: false, errors: ['넣을 매입이 없습니다'] };
+  const newPhotos = Array.isArray(req.photos) ? req.photos.slice(0, 10) : [];
+  if (!items.length && !newVendors.length && !nickChanges.length && !newPhotos.length) return { ...out, ok: false, errors: ['넣을 매입이 없습니다'] };
   out.nicknames = [];
   // 부품 닉네임: 화면(part-nicknames.js)의 cleanNicknames와 같은 규칙 (공백 정리, 60자, 대소문자 무시 중복 제거, 20개까지)
   const cleanNicks = (values) => {
@@ -59,8 +87,7 @@ function applyRequest(store, req, today = calendarToday()) {
   };
   for (const n of nickChanges) {
     // part_key(거래 관리자 부품 키 그대로)가 있으면 그것을, 없으면 품번·제조사(품번이 없으면 제품명)로 만든다
-    let key = null;
-    try { const k = JSON.parse(String(n && n.part_key || '')); if (Array.isArray(k) && k.length === 3 && (k[0] === 'part' || k[0] === 'name') && k.every((x) => typeof x === 'string') && k[1]) key = JSON.stringify(k); } catch { /* 아래에서 만든다 */ }
+    let key = readKey(n && n.part_key);
     if (!key && n && (clean(n.part_no) || clean(n.product_name))) key = partKey(n);
     if (!key) { out.errors.push({ nickname: true, reason: '닉네임을 붙일 부품(품번 또는 제품명)을 확인하세요' }); continue; }
     const add = cleanNicks(Array.isArray(n.add) ? n.add : []);
@@ -85,6 +112,20 @@ function applyRequest(store, req, today = calendarToday()) {
     if (same) { out.vendors.push({ name: same.name, id: same.id, existed: true }); continue; }
     const row = store.create('Vendor', { name, memo: clean(v.memo).slice(0, 200) });
     out.vendors.push({ name, id: row.id, existed: false });
+  }
+  if (newPhotos.length) out.photos = [];
+  for (const p of newPhotos) {
+    const key = readKey(p && p.part_key), ref = clean(p && p.ref).slice(0, 400);
+    if (!key || !ref) { out.errors.push({ photo: ref, reason: '사진을 붙일 부품을 확인하세요' }); continue; }
+    if (store.table('InboxPhoto').some((r) => r.ref === ref)) { out.photos.push({ ref, part_key: key, added: false }); continue; }
+    const bytes = Buffer.from(String(p.base64 || ''), 'base64');
+    const kind = photoType(bytes);
+    if (!kind || bytes.length > MAX_PHOTO || !save) { out.errors.push({ photo: ref, reason: !save ? '사진을 저장할 수 없습니다' : kind ? '사진이 너무 큽니다' : '사진 파일이 아닙니다' }); continue; }
+    const { file_url } = save({ name: 'photodrop' + kind[1], type: kind[0], bytes });
+    const extra = store.table('PartImage').some((r) => r.part_key === key && r.file_url && !r.extra);
+    store.create('PartImage', { part_key: key, file_url, ...(extra ? { extra: true } : {}), inbox_ref: ref, source: clean(req.source).slice(0, 40) || '다른 프로그램' });
+    store.create('InboxPhoto', { ref, part_key: key });
+    out.photos.push({ ref, part_key: key, added: true, extra });
   }
   if (out.errors.length) out.ok = false;
 
@@ -150,12 +191,13 @@ function applyRequest(store, req, today = calendarToday()) {
   return out;
 }
 
-// inbox 폴더를 지켜보다가 요청이 오면 넣는다. onChanged: 화면을 새로 고치게 알리는 함수
+// inbox 폴더를 지켜보다가 요청이 오면 넣는다. onChanged([바뀐 표 이름]): 화면을 새로 고치게 알리는 함수
 // apply(req) → 결과 (또는 Promise). 없으면 이 PC의 store에 바로 넣는다.
 // 지점 PC는 apply로 본점에 보내 본점에서 넣게 한다. 본점에 닿지 못하면(err.retry) 요청 파일을 그대로 두고 나중에 다시 한다.
-function createInbox({ store, dir, onChanged, apply = null, log = () => {} }) {
+function createInbox({ store, dir, onChanged, apply = null, save = null, log = () => {} }) {
   const doneDir = path.join(dir, 'done');
   fs.mkdirSync(doneDir, { recursive: true });
+  try { fs.writeFileSync(path.join(dir, 'features.txt'), FEATURES.join('\n')); } catch (e) { log('inbox features', e); }
   let busy = false, again = false, watcher = null, timer = null;
 
   function writeResult(id, result) {
@@ -170,7 +212,7 @@ function createInbox({ store, dir, onChanged, apply = null, log = () => {} }) {
   async function run() {
     if (busy) { again = true; return; }
     busy = true;
-    let changed = false;
+    const changed = new Set();
     try {
       const files = fs.readdirSync(dir).filter((f) => /^[A-Za-z0-9_.-]+\.json$/.test(f)).sort();
       for (const f of files) {
@@ -183,19 +225,19 @@ function createInbox({ store, dir, onChanged, apply = null, log = () => {} }) {
         }
         const id = clean(req.request_id) || f.replace(/\.json$/, '');
         let result;
-        try { result = apply ? await apply(req) : applyRequest(store, req); } catch (e) {
+        try { result = apply ? await apply(req) : applyRequest(store, req, undefined, { save }); } catch (e) {
           if (e && e.retry) { log('inbox later', e); break; }   // 본점이 꺼져 있음: 파일을 두고 나중에
           result = { request_id: id, ok: false, created: [], skipped: [], errors: [String(e && e.message || e)] };
         }
         result = result || { request_id: id, ok: false, created: [], skipped: [], errors: ['결과 없음'] };
         result.created = result.created || []; result.skipped = result.skipped || [];
-        if (result.created.length || (result.vendors || []).some((v) => !v.existed) || (result.nicknames || []).some((n) => n.changed)) { changed = true; if (!apply) store.flush(); }   // 결과를 알리기 전에 디스크에 먼저 저장
+        if (changedEntities(result).length) { changedEntities(result).forEach((e) => changed.add(e)); if (!apply) store.flush(); }   // 결과를 알리기 전에 디스크에 먼저 저장
         try { writeResult(/^[A-Za-z0-9_.-]{1,80}$/.test(id) ? id : 'request', result); } catch (e) { log('inbox result', e); }
         try { fs.unlinkSync(full); } catch (e) { log('inbox remove', e); }
       }
     } catch (e) { log('inbox', e); }
     busy = false;
-    if (changed) { try { onChanged && onChanged(); } catch { /* 무시 */ } }
+    if (changed.size) { try { onChanged && onChanged([...changed]); } catch { /* 무시 */ } }
     if (again) { again = false; setTimeout(run, 200); }
   }
 
@@ -210,4 +252,4 @@ function createInbox({ store, dir, onChanged, apply = null, log = () => {} }) {
   return { start, run };
 }
 
-module.exports = { applyRequest, createInbox, calendarToday };
+module.exports = { applyRequest, createInbox, changedEntities, calendarToday };

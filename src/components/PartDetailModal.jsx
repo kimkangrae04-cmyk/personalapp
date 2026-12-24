@@ -22,6 +22,7 @@ import PartLinkAdder from '@/components/PartLinkAdder';
 import PartSpecsPanel from '@/components/PartSpecsPanel';
 import { SpecsView } from '@/components/SpecsEditor';
 import { usePartImages } from '@/hooks/use-part-images';
+import { ExtraPhotosEditor, PartPhotoThumbs, usePartPhotos } from '@/components/PartPhotoStrip';
 import { removePartImage, setPartImage } from '@/lib/part-images';
 import { usePartOems, withOem } from '@/lib/part-oem';
 import { itemOemNumbers } from '@/lib/search';
@@ -78,6 +79,9 @@ export default function PartDetailModal({part,onClose,onPart,onChanged,onRenamed
   const need=useNeedOf(part.key);
   const {images}=usePartImages();
   const photo=images.get(part.key) || '';
+  const {extras,photos}=usePartPhotos(part.key,photo);
+  const [picked,setPicked]=useState('');
+  const big=photos.includes(picked)?picked:photos[0] || '';
   const oems=usePartOems(), classes=usePartClasses(), facets=useFacetList(), specsAll=usePartSpecs();
   useEffect(()=>{let alive=true;setData(null);setError('');partDetail(part.key).then(value=>{if(alive)setData(value);}).catch(err=>{if(alive)setError(friendlyError(err));});return()=>{alive=false;};},[part.key,version]);
   const [removing,setRemoving]=useState(false);
@@ -112,7 +116,7 @@ export default function PartDetailModal({part,onClose,onPart,onChanged,onRenamed
 
       {editing?<>
         {/* ===== 편집 ===== */}
-        <div className="grid gap-4 sm:grid-cols-[200px_1fr]"><PartPhotoInput variant="panel" label={(part.part_no || part.product_name)+' 사진'} value={photo} onChange={url=>setPartImage(part.key,url)} onRemove={()=>removePartImage(part.key)} />
+        <div className="grid gap-4 sm:grid-cols-[200px_1fr]"><div><PartPhotoInput variant="panel" label={(part.part_no || part.product_name)+' 사진'} value={photo} onChange={url=>setPartImage(part.key,url)} onRemove={()=>removePartImage(part.key)} /><ExtraPhotosEditor partKey={part.key} cover={photo} extras={extras} /></div>
         <div className="rounded-xl bg-[#F5F7FA] p-3.5 text-sm">
           <PartBasicsEditor key={part.key} part={part} parts={data.parts} onSaved={async(newKey,values)=>{await onChanged?.();onRenamed?.(newKey,values.product_name || values.part_no);}} />
           {part.manual_id && <p className="mt-2.5 inline-flex items-center gap-2 text-[13px]"><span className="rounded bg-[#EEF3F9] px-1.5 py-0.5 text-[12px] text-[#13406E]">직접 만든 부품</span>{part.manual_only && <button type="button" disabled={removing} onClick={removeManual} className="text-[12px] text-[#B23B2E] underline disabled:opacity-40">{removing?'지우는 중…':'이 부품 지우기'}</button>}</p>}
@@ -128,7 +132,7 @@ export default function PartDetailModal({part,onClose,onPart,onChanged,onRenamed
         <PartFlagNotice partKey={part.key} onNavigate={onClose} />
         <CautionNotice part={part} />
         <div className="grid gap-4 sm:grid-cols-[200px_1fr]">
-          <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl border border-[#E6E8EC] bg-[#F7F8FA]">{photo?<img src={photo} alt={(part.part_no || part.product_name)+' 사진'} className="h-full w-full object-contain p-3" />:<span className="flex flex-col items-center gap-1 text-[12px] text-[#AFB6C0]"><Package className="h-8 w-8" strokeWidth={1.3} />사진 없음</span>}</div>
+          <div><div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl border border-[#E6E8EC] bg-[#F7F8FA]">{big?<img src={big} alt={(part.part_no || part.product_name)+' 사진'} className="h-full w-full object-contain p-3" />:<span className="flex flex-col items-center gap-1 text-[12px] text-[#AFB6C0]"><Package className="h-8 w-8" strokeWidth={1.3} />사진 없음</span>}</div><PartPhotoThumbs photos={photos} shown={big} onSelect={setPicked} /></div>
           <div className="rounded-xl bg-[#F5F7FA] p-4">
             <p className="text-[20px] font-semibold leading-snug text-[#16202A]"><OemBadgeByKey partKey={part.key} size="lg" className="mr-2 align-middle" />{part.product_name || <Empty>품명 없음</Empty>}</p>
             <p className="mt-1 text-[14px]"><b className="text-[#13406E]">{part.manufacturer || '제조사 미입력'}</b><span className="mx-2 text-[#C5CBD3]">|</span><span className="tabular-nums text-[#3F4954]">{part.part_no || '품번 없음'}</span>{part.manual_id && <span className="ml-2 rounded bg-[#EEF3F9] px-1.5 py-0.5 text-[11.5px] text-[#13406E]">직접 만든 부품</span>}</p>

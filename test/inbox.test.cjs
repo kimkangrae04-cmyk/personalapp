@@ -1,7 +1,7 @@
 const assert = require('assert');
 const os = require('os'), fs = require('fs'), path = require('path');
 const { Store } = require('../electron/store.cjs');
-const { applyRequest, createInbox } = require('../electron/inbox.cjs');
+const { applyRequest, createInbox, changedEntities } = require('../electron/inbox.cjs');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-inbox-'));
 const s = new Store(path.join(dir, 'data'));
 const old = s.create('PurchaseItem', { purchase_date: '2026-12-09', vendor_name: '원오토', part_no: '81.27120-6198', quantity: 3, unit_price: 140000 });
@@ -91,6 +91,27 @@ assert.deepEqual(s.table('PartNickname').find((r) => r.part_key === nameKey).nic
 assert.equal(applyRequest(s, { request_id: 'pd-test-0014', nicknames: [{ part_key: '["x"]', add: ['a'] }] }).ok, false);
 
 // ── 지점 PC: 받기 함 요청을 본점으로 넘김 (apply) ──
+// 부품 사진: 대표가 없으면 대표로, 있으면 추가 사진으로. 같은 사진(ref)은 사람이 지운 뒤에도 다시 넣지 않는다
+{
+  const ps = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'tm-photo-'))); let n = 0; const saved = [];
+  const save = (f) => { saved.push(f); return { file_url: 'tmfile://local/s' + (++n) + '.jpg' }; };
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('사진')]).toString('base64');
+  const k1 = JSON.stringify(['part', 'a-1', 'wabco']), k2 = JSON.stringify(['part', 'b-2', '']);
+  const mine = ps.create('PartImage', { part_key: k2, file_url: 'tmfile://local/mine.jpg' });
+  const send = (id, photos, opt = { save }) => applyRequest(ps, { request_id: id, source: 'PhotoDrop', photos }, undefined, opt);
+  const p1 = send('pd-photo-1', [{ part_key: k1, ref: 'site#1', base64: jpg }, { part_key: k2, ref: 'site#2', base64: jpg }]);
+  assert.equal(p1.ok, true); assert.deepEqual(p1.photos.map((x) => [x.added, x.extra]), [[true, false], [true, true]]);
+  assert.deepEqual(changedEntities(p1), ['PartImage']); assert.equal(saved[0].type, 'image/jpeg');
+  assert.deepEqual(ps.get('PartImage', mine.id).file_url, 'tmfile://local/mine.jpg', '기존 대표 사진은 그대로');
+  assert.equal(ps.table('PartImage').filter((r) => r.part_key === k2 && !r.extra).length, 1);
+  for (const r of [...ps.table('PartImage')]) if (r.inbox_ref === 'site#1') ps.delete('PartImage', r.id);
+  const p2 = send('pd-photo-2', [{ part_key: k1, ref: 'site#1', base64: jpg }]);
+  assert.equal(p2.ok, true); assert.equal(p2.photos[0].added, false); assert.equal(ps.table('PartImage').length, 2); assert.equal(n, 2);
+  // 사진이 아닌 것·부품이 이상한 것·저장할 수 없을 때는 넣지 않고 사유를 남긴다 (ref도 적지 않아 다음에 다시 할 수 있다)
+  for (const bad of [[{ part_key: k1, ref: 'x1', base64: Buffer.from('<script>').toString('base64') }], [{ part_key: 'a', ref: 'x2', base64: jpg }], [{ part_key: k1, base64: jpg }]]) { const r = send('pd-photo-3', bad); assert.equal(r.ok, false); assert.equal(r.errors.length, 1); }
+  assert.equal(send('pd-photo-4', [{ part_key: k1, ref: 'x5', base64: jpg }], {}).ok, false);
+  assert.equal(ps.table('InboxPhoto').length, 2);
+}
 (async () => {
   const cdir = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-client-'));
   const seen = []; let mode = 'ok';
@@ -177,5 +198,13 @@ assert.equal(applyRequest(s, { request_id: 'pd-test-0014', nicknames: [{ part_ke
   // 지점 연결을 끊으면 위젯이 쓰지 않게
   m.stop(); deactivateMirror(mdir);
   assert.equal(JSON.parse(fs.readFileSync(path.join(mdir, '.mirror.json'), 'utf8')).active, false);
+  // 폴더로 온 부품 사진 요청: 저장하고 화면에 알린다. 위젯이 볼 기능 표시도 남긴다
+  const fdir = fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-f-')), fst = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'inbox-fs-'))); const told = [];
+  const box = createInbox({ store: fst, dir: fdir, save: () => ({ file_url: 'tmfile://local/z.jpg' }), onChanged: (e) => told.push(...e) });
+  assert.match(fs.readFileSync(path.join(fdir, 'features.txt'), 'utf8'), /part-photos/);
+  fs.writeFileSync(path.join(fdir, 'pd-photo-9.json'), JSON.stringify({ request_id: 'pd-photo-9', photos: [{ part_key: '["part","a",""]', ref: 'r9', base64: Buffer.from([0xff, 0xd8, 0xff, 1]).toString('base64') }] }));
+  await box.run();
+  assert.deepEqual(told, ['PartImage']); assert.equal(JSON.parse(fs.readFileSync(path.join(fst.dir, 'PartImage.json'), 'utf8')).length, 1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(fdir, 'done', 'pd-photo-9.json'), 'utf8')).photos[0].added, true);
   console.log('inbox ok');
 })().catch((e) => { console.error(e); process.exit(1); });
