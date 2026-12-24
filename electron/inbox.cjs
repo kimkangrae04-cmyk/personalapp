@@ -12,6 +12,9 @@
 //     "nicknames": [ { "part_key": "[\"part\",\"81.27421-0264\",\"hella\"]" (또는 part_no·manufacturer·product_name),
 //                      "add": ["일자 센서"], "remove": ["옛 이름"] } ] }   ← 부품 닉네임 더하기·빼기 (items 없이도 됨)
 //     "photos": [ { "part_key": "[\"part\",…]", "ref": "사진마다 하나뿐인 이름", "type": "image/jpeg", "base64": "…" } ]   ← 부품 사진 더하기
+//     "vendor_changes": [ { "id": "매입 기록 id", "from": "지금 거래처", "to": "새 거래처" } ]   ← 매입 기록의 거래처만 바꾸기
+//   거래처 바꾸기: vendor_name 하나만 고친다(품번·이름·제조사·수량·단가는 그대로). 지금 거래처가 from과 다르면
+//   그사이 다른 사람이 고친 것이므로 바꾸지 않는다. '미정'으로는 미래 날짜만. (features.txt: purchase-vendor)
 //   부품 사진: 그 부품에 대표 사진이 없으면 대표로, 있으면 추가 사진(extra)으로만 넣는다. 기존 사진은 바꾸거나 지우지 않는다.
 //   한 번 넣은 ref는 InboxPhoto 표에 적어 두어, 여러 PC가 같은 사진을 보내거나 나중에 사람이 지운 뒤에도 다시 들어가지 않는다.
 //   이 기능이 있는 거래 관리자는 inbox\features.txt 에 part-photos 라고 적어 둔다(위젯은 이것을 보고 보낸다).
@@ -19,7 +22,7 @@
 //   더할 것·뺄 것만 받으므로, 그사이 거래 관리자에서 고친 닉네임이 지워지지 않는다.
 //
 // 지키는 것
-//  - 덮어쓰지 않는다: 기존 기록은 건드리지 않고 새 기록만 더한다(store.create).
+//  - 덮어쓰지 않는다: 새 기록만 더한다(store.create). 기존 매입에서 바꾸는 것은 vendor_changes의 거래처뿐이다.
 //  - 두 번 들어가지 않는다: 들어간 기록마다 inbox_ref(요청 번호#순서)를 남기고, 같은 inbox_ref가 이미 있으면 넣지 않는다.
 //    같은 요청 파일을 다시 놓거나, 넣는 도중 꺼졌다 켜져도 한 번만 들어간다.
 //  - 화면의 매입 저장과 같은 규칙: 거래처 '미정'은 미래 날짜만, 위험 품목은 넣지 않음,
@@ -32,7 +35,7 @@ const clean = (v) => String(v ?? '').trim();
 const lower = (v) => clean(v).toLocaleLowerCase();
 const num = (v) => { const n = Number(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0; };
 const partKey = (it) => { const no = clean(it.part_no); return JSON.stringify([no ? 'part' : 'name', lower(no || it.product_name), lower(it.manufacturer)]); };
-const FEATURES = ['part-photos'];
+const FEATURES = ['part-photos', 'purchase-vendor'];
 const MAX_PHOTO = 8 * 1024 * 1024;
 // 내용 첫머리로 사진 종류 확인 (적어 온 종류는 믿지 않는다)
 function photoType(b) {
@@ -48,8 +51,8 @@ function readKey(text) {
 // 요청으로 바뀐 표 이름 (화면·다른 PC에 알릴 것)
 function changedEntities(r) {
   const out = [];
-  if ((r?.created || []).length) out.push('PurchaseItem');
-  if ((r?.vendors || []).some((v) => !v.existed)) out.push('Vendor');
+  if ((r?.created || []).length || (r?.vendor_changes || []).some((c) => c.changed)) out.push('PurchaseItem');
+  if ((r?.vendors || []).some((v) => !v.existed) || (r?.vendor_changes || []).some((c) => c.new_vendor)) out.push('Vendor');
   if ((r?.nicknames || []).some((n) => n.changed)) out.push('PartNickname');
   if ((r?.photos || []).some((p) => p.added)) out.push('PartImage');
   return out;
@@ -72,7 +75,8 @@ function applyRequest(store, req, today = calendarToday(), { save = null } = {})
   const newVendors = Array.isArray(req.vendors) ? req.vendors.slice(0, 20) : [];
   const nickChanges = Array.isArray(req.nicknames) ? req.nicknames.slice(0, 50) : [];
   const newPhotos = Array.isArray(req.photos) ? req.photos.slice(0, 10) : [];
-  if (!items.length && !newVendors.length && !nickChanges.length && !newPhotos.length) return { ...out, ok: false, errors: ['넣을 매입이 없습니다'] };
+  const moves = Array.isArray(req.vendor_changes) ? req.vendor_changes.slice(0, 300) : [];
+  if (!items.length && !newVendors.length && !nickChanges.length && !newPhotos.length && !moves.length) return { ...out, ok: false, errors: ['넣을 매입이 없습니다'] };
   out.nicknames = [];
   // 부품 닉네임: 화면(part-nicknames.js)의 cleanNicknames와 같은 규칙 (공백 정리, 60자, 대소문자 무시 중복 제거, 20개까지)
   const cleanNicks = (values) => {
@@ -126,6 +130,23 @@ function applyRequest(store, req, today = calendarToday(), { save = null } = {})
     store.create('PartImage', { part_key: key, file_url, ...(extra ? { extra: true } : {}), inbox_ref: ref, source: clean(req.source).slice(0, 40) || '다른 프로그램' });
     store.create('InboxPhoto', { ref, part_key: key });
     out.photos.push({ ref, part_key: key, added: true, extra });
+  }
+  if (moves.length) out.vendor_changes = [];
+  for (const c of moves) {
+    const rid = clean(c && c.id), from = clean(c && c.from), asked = clean(c && c.to).slice(0, 80);
+    const row = store.table('PurchaseItem').find((r) => r.id === rid);
+    const fail = (reason) => out.errors.push({ id: rid, reason });
+    if (!row) { fail('거래 관리자에서 이미 지워진 매입입니다'); continue; }
+    if (!asked) { fail('바꿀 거래처를 확인하세요'); continue; }
+    if (asked === '미정' && !(clean(row.purchase_date) > today)) { fail("거래처 '미정'은 미래 날짜(매입 예정)에만 쓸 수 있습니다"); continue; }
+    const known = asked === '미정' ? null : store.table('Vendor').find((v) => lower(v.name) === lower(asked));
+    const to = known ? clean(known.name) : asked;
+    if (clean(row.vendor_name) === to) { out.vendor_changes.push({ id: rid, vendor_name: to, changed: false }); continue; }
+    if (clean(row.vendor_name) !== from) { fail("그사이 거래 관리자에서 거래처가 '" + (clean(row.vendor_name) || '없음') + "'(으)로 바뀌어 고치지 않았습니다"); continue; }
+    const isNew = !known && asked !== '미정';
+    if (isNew) store.create('Vendor', { name: to });
+    store.update('PurchaseItem', rid, { vendor_name: to });
+    out.vendor_changes.push({ id: rid, vendor_name: to, changed: true, ...(isNew ? { new_vendor: true } : {}) });
   }
   if (out.errors.length) out.ok = false;
 
