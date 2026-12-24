@@ -14,7 +14,7 @@ import { queryClientInstance } from '@/lib/query-client';
 import { base44 } from '@/api/base44Client';
 import { useToast } from '@/components/ui/use-toast';
 import { formatDateKo, num, weekdayKo, won } from '@/lib/format';
-import { downloadLedger, emptyBlock, ensureVendors, hasUndecidedVendor, listDateItems, listVendors, savePurchase, UNDECIDED_ONLY_FUTURE_MESSAGE } from '@/lib/purchases';
+import { downloadLedger, emptyBlock, ensureVendors, hasUndecidedVendor, listDateItems, listVendors, savePurchase, UNDECIDED_ONLY_FUTURE_MESSAGE, UNDECIDED_VENDOR } from '@/lib/purchases';
 import { statusForDate } from '@/lib/purchase-status';
 import { confirmCheaper } from '@/lib/cheaper-confirm';
 import { alertHazard, blockHazards } from '@/lib/hazard-guard';
@@ -119,14 +119,18 @@ export default function PurchaseDateDetail() {
     toast({ title: '수정했습니다', description: '변경 내용은 엑셀 출력에도 반영됩니다.' });
   };
 
-  // 거래처 '미정' 품목의 거래처를 정한다.
-  const handleSetVendor = async (list, name) => {
+  // 거래처 '미정' 품목의 거래처를 정하거나, 잘못 넣은 품목을 다른 거래처로 옮긴다(거래처 칸만 바꾼다).
+  // 이미 있는 거래처는 대소문자·띄어쓰기 차이 없이 그 이름으로 맞춘다. PhotoDrop 등 다른 프로그램도 같은 기록을 보므로 바로 반영된다.
+  const handleSetVendor = async (list, typed, { from } = {}) => {
+    const known = vendors.find((v) => String(v.name || '').trim().toLowerCase() === typed.trim().toLowerCase());
+    const name = known ? String(known.name).trim() : typed.trim();
+    if (!name || name === UNDECIDED_VENDOR) throw new Error('옮길 거래처를 입력해 주세요.');
     await ensureVendors([name]);
     for (let i = 0; i < list.length; i += 6) await Promise.all(list.slice(i, i + 6).map((item) => base44.entities.PurchaseItem.update(item.id, { vendor_name: name })));
     queryClientInstance.invalidateQueries({ queryKey: ['purchase-candidates'] });
     listVendors().then(setVendors);
     await load();
-    toast({ title: '거래처를 정했습니다', description: `${list.length}개 품목의 거래처를 ${name}(으)로 바꿨습니다.` });
+    toast({ title: from && from !== UNDECIDED_VENDOR ? '거래처를 바꿨습니다' : '거래처를 정했습니다', description: `${list.length}개 품목: ${from && from !== UNDECIDED_VENDOR ? from + ' → ' : ''}${name}` });
   };
 
   const handleAddToVendor = async (block) => {
