@@ -7,7 +7,7 @@ import { migratePresetParts } from '@/lib/cart-presets';
 
 // 부품 기본 정보(품번·제조사·품명) 일괄 수정: 이 부품의 모든 매입·반품 기록과 직접 만든 부품을 함께 바꾼다.
 // 부품을 구분하는 키(품번·제조사, 품번이 없으면 품명)가 바뀌면 사진·정품 번호·분류·연결 기록도 새 키로 옮긴다.
-const KEYED = ['PartOem', 'PartImage', 'PartClass', 'PartSpec', 'PartNote', 'PartNickname', 'PartHazard', 'PartBadge', 'PartStockNeed'];
+const KEYED = ['PartOem', 'PartImage', 'PartClass', 'PartSpec', 'PartFitment', 'PartNote', 'PartNickname', 'PartHazard', 'PartBadge', 'PartStockNeed'];
 const FIELDS = ['part_no', 'manufacturer', 'product_name'];
 const clean = (v) => String(v ?? '').trim();
 
@@ -50,6 +50,6 @@ export async function renamePart(plan, onProgress) {
   // 매뉴얼에 넣어 둔 이 부품도 새 이름·키로 따라가게 한다.
   try { await migrateManualParts(new Map([[plan.oldKey, { key: newKey, ...values }]])); } catch { /* 매뉴얼은 다음에 다시 맞춘다 */ }
   try { await migratePresetParts(new Map([[plan.oldKey, { key: newKey, ...values }]])); } catch { /* 카트 프리셋은 다음에 다시 맞춘다 */ }
-  for (const key of [['purchase-candidates'], ['parts-for-links'], ['part-oem'], ['part-images'], ['part-classes'], ['part-specs'], ['part-notes'], ['part-nicknames'], ['part-hazards'], ['part-badges'], ['part-stock-needs'], ['part-returns'], ['manufacturers']]) queryClientInstance.invalidateQueries({ queryKey: key });
+  for (const key of [['purchase-candidates'], ['parts-for-links'], ['part-oem'], ['part-images'], ['part-classes'], ['part-specs'], ['part-fitments'], ['part-notes'], ['part-nicknames'], ['part-hazards'], ['part-badges'], ['part-stock-needs'], ['part-returns'], ['manufacturers']]) queryClientInstance.invalidateQueries({ queryKey: key });
   return { newKey, changed: total };
 }

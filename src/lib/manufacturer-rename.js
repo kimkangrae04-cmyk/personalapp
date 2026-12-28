@@ -7,7 +7,7 @@ import { migratePresetParts } from '@/lib/cart-presets';
 
 // 제조사 이름 일괄 수정: 이 제조사로 적힌 모든 매입·반품·직접 만든 부품(제조사 칸, 정품(OEM) 제조사 칸)을 바꾼다.
 // 부품은 품번+제조사로 구분하므로, 제조사가 바뀐 부품의 사진·정품 번호·분류·스펙·연결·연동 기록도 새 부품 키로 옮긴다.
-const KEYED = ['PartOem', 'PartImage', 'PartClass', 'PartSpec', 'PartNote', 'PartNickname', 'PartHazard', 'PartBadge', 'PartStockNeed'];
+const KEYED = ['PartOem', 'PartImage', 'PartClass', 'PartSpec', 'PartFitment', 'PartNote', 'PartNickname', 'PartHazard', 'PartBadge', 'PartStockNeed'];
 const clean = (v) => String(v ?? '').trim();
 
 async function inBatches(list, fn, size = 6, onDone) {
@@ -74,7 +74,7 @@ export async function renameManufacturer(plan, onProgress) {
   // 매뉴얼에 넣어 둔 부품도 새 제조사 이름·키로 따라가게 한다.
   try { await migrateManualParts(new Map([...plan.keyMap].map(([oldKey, newKey]) => [oldKey, { key: newKey, manufacturer: to }]))); } catch { /* 매뉴얼은 다음에 다시 맞춘다 */ }
   try { await migratePresetParts(new Map([...plan.keyMap].map(([oldKey, newKey]) => [oldKey, { key: newKey, manufacturer: to }]))); } catch { /* 카트 프리셋은 다음에 다시 맞춘다 */ }
-  for (const key of [['manufacturers'], ['purchase-candidates'], ['parts-for-links'], ['part-oem'], ['part-images'], ['part-classes'], ['part-specs'], ['part-notes'], ['part-nicknames'], ['part-hazards'], ['part-badges'], ['part-stock-needs'], ['part-returns']]) queryClientInstance.invalidateQueries({ queryKey: key });
+  for (const key of [['manufacturers'], ['purchase-candidates'], ['parts-for-links'], ['part-oem'], ['part-images'], ['part-classes'], ['part-specs'], ['part-fitments'], ['part-notes'], ['part-nicknames'], ['part-hazards'], ['part-badges'], ['part-stock-needs'], ['part-returns']]) queryClientInstance.invalidateQueries({ queryKey: key });
   // 4) 확인: 예전 이름이 남아 있는지 다시 센다
   const [after, afterReturns, afterManual] = await Promise.all([loadPurchaseHistory(), loadReturns(), loadManualParts().catch(() => [])]);
   const left = after.filter((i) => hit(i.manufacturer) || hit(i.oem_manufacturer)).length + afterReturns.filter((r) => hit(r.manufacturer)).length + afterManual.filter((m) => hit(m.manufacturer) || hit(m.oem_manufacturer)).length;

@@ -7,6 +7,7 @@ import { keyOf, savePurchase, UNDECIDED_VENDOR, UNDECIDED_ONLY_FUTURE_MESSAGE } 
 import { statusForDate } from '@/lib/purchase-status';
 import { blockHazards } from '@/lib/hazard-guard';
 import { confirmCheaper } from '@/lib/cheaper-confirm';
+import { cleanFitments } from '@/lib/part-fitment';
 
 const clean = (v) => String(v ?? '').trim();
 const toNum = (v) => { const n = Number(String(v ?? '').replace(/,/g, '')); return isFinite(n) ? n : 0; };
@@ -20,6 +21,7 @@ export function cleanNote(n) {
     vendor_name: clean(n.vendor_name), part_no: clean(n.part_no), manufacturer: clean(n.manufacturer), product_name: clean(n.product_name),
     oem_part_no: oems[0] || '', oem_part_nos: oems, oem_manufacturer: clean(n.oem_manufacturer),
     quantity: toNum(n.quantity), unit_price: toNum(n.unit_price), memo: clean(n.memo),
+    fitments: Array.isArray(n.fitments) ? cleanFitments(n.fitments) : null, // 적용 차량(손댄 노트만, 아니면 null)
     // 실무자 모드: 현장 주의 확인을 다 체크하지 않고 적은 노트
     caution_unchecked: Boolean(n.caution_unchecked), caution_groups: Array.isArray(n.caution_groups) ? n.caution_groups.slice(0, 5) : [],
   };
@@ -60,6 +62,7 @@ export function notesToBlocks(notes) {
       key: keyOf(), part_no: clean(n.part_no), manufacturer: clean(n.manufacturer), product_name: clean(n.product_name),
       oem_part_no: clean(n.oem_part_no), oem_part_nos: itemOemNumbers(n), oem_manufacturer: clean(n.oem_manufacturer),
       quantity: String(n.quantity ?? ''), unit_price: String(n.unit_price ?? ''), memo: clean(n.memo), image_url: '',
+      fitments: Array.isArray(n.fitments) ? n.fitments : undefined,
     });
   }
   return [...map.values()];

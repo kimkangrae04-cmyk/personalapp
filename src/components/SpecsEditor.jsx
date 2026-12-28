@@ -42,7 +42,7 @@ function MultiInput({ type, values, onChange, history = [] }) {
 
 /**
  * 부품 스펙 편집. value: [{ key, label, values }]. "스펙 추가"로 종류를 골라 한 줄씩 추가한다.
- * 방향은 L·R 중 하나, 적용 배기 규제는 여러 개(직접 입력, 기본 선택지 '상관 없음').
+ * 방향은 L·R 중 하나. 적용 배기 규제는 '적용 차량'(FitmentEditor)에서 적는다. 예전에 스펙으로 적은 것은 여기서 고치거나 뺄 수 있다.
  */
 export default function SpecsEditor({ value = [], onChange, disabled, history: given }) {
   // 이전에 저장한 값(발전기 정격 등)을 자동완성 미리보기로 쓴다
@@ -85,7 +85,7 @@ export default function SpecsEditor({ value = [], onChange, disabled, history: g
     <div className="relative">
       <button type="button" onClick={() => setMenu((v) => !v)} aria-expanded={menu} className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#13406E] px-3 py-1.5 text-[12.5px] font-medium text-[#13406E] hover:bg-[#EEF3F9]"><Plus className="h-3.5 w-3.5" />스펙 추가</button>
       {menu && <div className="mt-1.5 flex flex-wrap gap-1.5 rounded-lg border border-[#E6E8EC] bg-white p-2 shadow-sm">
-        {SPEC_TYPES.filter((t) => t.key === 'custom' || !used.has(t.key)).map((t) => <button key={t.key} type="button" onClick={() => add(t)} className="rounded-full border border-[#DDE1E7] px-2.5 py-1 text-[12.5px] hover:border-[#13406E] hover:text-[#13406E]">{t.key === 'custom' ? '+ 직접 이름 정하기' : t.label}</button>)}
+        {SPEC_TYPES.filter((t) => t.key !== 'emission').filter((t) => t.key === 'custom' || !used.has(t.key)).map((t) => <button key={t.key} type="button" onClick={() => add(t)} className="rounded-full border border-[#DDE1E7] px-2.5 py-1 text-[12.5px] hover:border-[#13406E] hover:text-[#13406E]">{t.key === 'custom' ? '+ 직접 이름 정하기' : t.label}</button>)}
         {savedCustom.length > 0 && <div className="flex w-full flex-wrap items-center gap-1.5 border-t border-[#EEF0F3] pt-2">
           <span className="text-[11px] text-[#98A1AC]">직접 만든 스펙</span>
           {savedCustom.map((l) => <button key={l} type="button" onClick={() => add(customType, l)} className="rounded-full border border-dashed border-[#B9C7D8] px-2.5 py-1 text-[12.5px] text-[#13406E] hover:border-[#13406E] hover:bg-[#EEF3F9]">{l}</button>)}

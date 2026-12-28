@@ -11,7 +11,7 @@ const path = require('path');
 // PhotoDrop 위젯이 읽는 표
 const MIRROR_ENTITIES = [
   'PurchaseItem', 'Vendor', 'Manufacturer', 'ManualPart', 'PartClass', 'PartCompatibility',
-  'PartHazard', 'PartNickname', 'PartOem', 'PartSpec', 'PartStockNeed', 'PriceQuote', 'CautionGroup',
+  'PartHazard', 'PartNickname', 'PartOem', 'PartSpec', 'PartFitment', 'PartStockNeed', 'PriceQuote', 'CautionGroup',
   'PartImage',
 ];
 

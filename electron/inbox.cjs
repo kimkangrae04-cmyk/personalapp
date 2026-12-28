@@ -18,6 +18,8 @@
 //   부품 사진: 그 부품에 대표 사진이 없으면 대표로, 있으면 추가 사진(extra)으로만 넣는다. 기존 사진은 바꾸거나 지우지 않는다.
 //   한 번 넣은 ref는 InboxPhoto 표에 적어 두어, 여러 PC가 같은 사진을 보내거나 나중에 사람이 지운 뒤에도 다시 들어가지 않는다.
 //   이 기능이 있는 거래 관리자는 inbox\features.txt 에 part-photos 라고 적어 둔다(위젯은 이것을 보고 보낸다).
+//     "fitments": [ { "part_key": "…" (또는 part_no·manufacturer·product_name), "add": [ { "models": ["TGX"], "powers": ["480"], "emissions": ["유로 6"] } ], "remove": [ …같은 모양 ] } ]
+//   적용 차량(모델·마력·배기 규제) 더하기·빼기. 한 줄 = 함께 맞는 조합, 비운 칸은 정하지 않음. 뺄 것은 값이 모두 같은 줄만 뺀다. (features.txt: part-fitment)
 //   닉네임은 거래 관리자 화면과 같은 곳(PartNickname, 부품 키마다 한 줄)에 저장한다. 목록을 통째로 바꾸지 않고
 //   더할 것·뺄 것만 받으므로, 그사이 거래 관리자에서 고친 닉네임이 지워지지 않는다.
 //
@@ -35,7 +37,7 @@ const clean = (v) => String(v ?? '').trim();
 const lower = (v) => clean(v).toLocaleLowerCase();
 const num = (v) => { const n = Number(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0; };
 const partKey = (it) => { const no = clean(it.part_no); return JSON.stringify([no ? 'part' : 'name', lower(no || it.product_name), lower(it.manufacturer)]); };
-const FEATURES = ['part-photos', 'purchase-vendor'];
+const FEATURES = ['part-photos', 'purchase-vendor', 'part-fitment'];
 const MAX_PHOTO = 8 * 1024 * 1024;
 // 내용 첫머리로 사진 종류 확인 (적어 온 종류는 믿지 않는다)
 function photoType(b) {
@@ -55,7 +57,38 @@ function changedEntities(r) {
   if ((r?.vendors || []).some((v) => !v.existed) || (r?.vendor_changes || []).some((c) => c.new_vendor)) out.push('Vendor');
   if ((r?.nicknames || []).some((n) => n.changed)) out.push('PartNickname');
   if ((r?.photos || []).some((p) => p.added)) out.push('PartImage');
+  if ((r?.fitments || []).some((f) => f.changed)) out.push('PartFitment');
   return out;
+}
+// 적용 차량 정리: 화면(src/lib/part-fitment.js)의 cleanFitments와 같은 규칙 (test/fitment.test.mjs 가 둘이 같은지 확인)
+const FIT_KEYS = ['models', 'powers', 'emissions'];
+function cleanFitValue(field, raw) {
+  const v = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!v) return '';
+  if (field === 'powers') { const m = v.replace(/,/g, '').match(/^(\d{2,4})\s*(마력|hp|ps)?$/i); return m ? String(Number(m[1])) : ''; }
+  if (field === 'emissions') {
+    const m = v.match(/^(?:euro|유로)\s*[-.]?\s*(\d)\s*(.*)$/i) || v.match(/^(\d)()$/);
+    if (m) return '유로 ' + m[1] + (m[2] ? ' ' + m[2].toUpperCase() : '');
+    return /^상관\s*없음$/.test(v) ? '상관 없음' : v;
+  }
+  return /^[\x20-\x7e]+$/.test(v) ? v.toUpperCase() : v;
+}
+const fitKey = (f) => JSON.stringify(FIT_KEYS.map((k) => [...(f?.[k] || [])].map((v) => v.toLowerCase()).sort()));
+function cleanFitments(list) {
+  const out = [], seen = new Set();
+  for (const raw of Array.isArray(list) ? list : []) {
+    const f = {};
+    for (const key of FIT_KEYS) {
+      const vals = [], have = new Set(), src = raw?.[key];
+      for (const x of Array.isArray(src) ? src : src == null ? [] : [src]) { const v = cleanFitValue(key, x), k = v.toLowerCase(); if (v && !have.has(k)) { have.add(k); vals.push(v); } }
+      if (key === 'powers') vals.sort((a, b) => Number(a) - Number(b));
+      f[key] = key === 'emissions' && vals.includes('상관 없음') ? ['상관 없음'] : vals.slice(0, 20);
+    }
+    const k = fitKey(f);
+    if (!FIT_KEYS.some((x) => f[x].length) || seen.has(k)) continue;
+    seen.add(k); out.push(f);
+  }
+  return out.slice(0, 30);
 }
 const HAZARD = '이 품목은 위험 품목으로 등록되었습니다. 주문이 불가합니다.';
 
@@ -76,7 +109,8 @@ function applyRequest(store, req, today = calendarToday(), { save = null } = {})
   const nickChanges = Array.isArray(req.nicknames) ? req.nicknames.slice(0, 50) : [];
   const newPhotos = Array.isArray(req.photos) ? req.photos.slice(0, 10) : [];
   const moves = Array.isArray(req.vendor_changes) ? req.vendor_changes.slice(0, 300) : [];
-  if (!items.length && !newVendors.length && !nickChanges.length && !newPhotos.length && !moves.length) return { ...out, ok: false, errors: ['넣을 매입이 없습니다'] };
+  const fitChanges = Array.isArray(req.fitments) ? req.fitments.slice(0, 50) : [];
+  if (!items.length && !newVendors.length && !nickChanges.length && !newPhotos.length && !moves.length && !fitChanges.length) return { ...out, ok: false, errors: ['넣을 매입이 없습니다'] };
   out.nicknames = [];
   // 부품 닉네임: 화면(part-nicknames.js)의 cleanNicknames와 같은 규칙 (공백 정리, 60자, 대소문자 무시 중복 제거, 20개까지)
   const cleanNicks = (values) => {
@@ -106,6 +140,23 @@ function applyRequest(store, req, today = calendarToday(), { save = null } = {})
       else store.create('PartNickname', { part_key: key, nicknames: next, updated_at: new Date().toISOString() });
     }
     out.nicknames.push({ part_key: key, nicknames: next, changed: !same });
+  }
+  if (fitChanges.length) out.fitments = [];
+  for (const c of fitChanges) {
+    let key = readKey(c && c.part_key);
+    if (!key && c && (clean(c.part_no) || clean(c.product_name))) key = partKey(c);
+    if (!key) { out.errors.push({ fitment: true, reason: '적용 차량을 붙일 부품(품번 또는 제품명)을 확인하세요' }); continue; }
+    const drop = new Set(cleanFitments(c.remove).map(fitKey));
+    const row = store.table('PartFitment').find((r) => r.part_key === key);
+    const now = cleanFitments(row ? row.fitments : []);
+    const next = cleanFitments([...now.filter((f) => !drop.has(fitKey(f))), ...cleanFitments(c.add)]);
+    const same = JSON.stringify(next) === JSON.stringify(now);
+    if (!same) {
+      if (!next.length) { if (row) store.delete('PartFitment', row.id); }
+      else if (row) store.update('PartFitment', row.id, { fitments: next, updated_at: new Date().toISOString() });
+      else store.create('PartFitment', { part_key: key, fitments: next, updated_at: new Date().toISOString() });
+    }
+    out.fitments.push({ part_key: key, fitments: next, changed: !same });
   }
   out.vendors = [];
   // 거래처만 더하기: 거래처 화면과 같게 같은 이름(대소문자 무시)이 있으면 더하지 않는다
@@ -273,4 +324,4 @@ function createInbox({ store, dir, onChanged, apply = null, save = null, log = (
   return { start, run };
 }
 
-module.exports = { applyRequest, createInbox, changedEntities, calendarToday };
+module.exports = { applyRequest, createInbox, changedEntities, calendarToday, cleanFitments };

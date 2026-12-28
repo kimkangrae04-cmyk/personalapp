@@ -20,6 +20,8 @@ import PartClassEditor from '@/components/PartClassEditor';
 import PartBasicsEditor from '@/components/PartBasicsEditor';
 import PartLinkAdder from '@/components/PartLinkAdder';
 import PartSpecsPanel from '@/components/PartSpecsPanel';
+import PartFitmentPanel, { FitmentList } from '@/components/PartFitmentPanel';
+import { usePartFitments } from '@/lib/part-fitment-store';
 import { SpecsView } from '@/components/SpecsEditor';
 import { usePartImages } from '@/hooks/use-part-images';
 import { ExtraPhotosEditor, PartPhotoThumbs, usePartPhotos } from '@/components/PartPhotoStrip';
@@ -82,7 +84,7 @@ export default function PartDetailModal({part,onClose,onPart,onChanged,onRenamed
   const {extras,photos}=usePartPhotos(part.key,photo);
   const [picked,setPicked]=useState('');
   const big=photos.includes(picked)?picked:photos[0] || '';
-  const oems=usePartOems(), classes=usePartClasses(), facets=useFacetList(), specsAll=usePartSpecs();
+  const oems=usePartOems(), classes=usePartClasses(), facets=useFacetList(), specsAll=usePartSpecs(), fitments=usePartFitments().get(part.key)?.fitments || [];
   useEffect(()=>{let alive=true;setData(null);setError('');partDetail(part.key).then(value=>{if(alive)setData(value);}).catch(err=>{if(alive)setError(friendlyError(err));});return()=>{alive=false;};},[part.key,version]);
   const [removing,setRemoving]=useState(false);
   const removeManual=async()=>{if(!(await confirmDialog({title:'직접 만든 이 부품을 목록에서 지울까요?',description:'매입 기록이 없는 부품만 지울 수 있습니다.',confirmLabel:'지우기'})))return;setRemoving(true);try{await base44.entities.ManualPart.delete(part.manual_id);queryClientInstance.invalidateQueries({queryKey:['purchase-candidates']});await onChanged?.();onClose();}catch(err){setError(friendlyError(err));}finally{setRemoving(false);}};
@@ -110,7 +112,7 @@ export default function PartDetailModal({part,onClose,onPart,onChanged,onRenamed
 
   const toggle=<button type="button" onClick={()=>setEditing(v=>!v)} className={editing?'inline-flex items-center gap-1.5 rounded-xl border border-[#13406E] px-4 py-2 text-[13.5px] font-medium text-[#13406E] hover:bg-[#EEF3F9]':'inline-flex items-center gap-1.5 rounded-xl bg-[#13406E] px-4 py-2 text-[13.5px] font-medium text-white hover:bg-[#0F3358]'}>{editing?<><ArrowLeft className="h-4 w-4" />보기로 돌아가기</>:<><Pencil className="h-4 w-4" />편집</>}</button>;
 
-  return <WorkspaceModal open onClose={onClose} title={editing?'부품 편집':'부품 상세'} description={editing?'사진 · 품명 · 제조사 · 품번 · OEM 배지 · 닉네임 · 정품(OEM) 번호 · 위험 품목 · 분류 · 스펙 · 부품 연결을 고칩니다. 다 고치면 "보기로 돌아가기"를 누르세요.':'부품 정보를 한눈에 봅니다. 정보를 고치려면 "편집"을 누르세요. 부품 설명은 여기서 바로 쓸 수 있습니다.'}>
+  return <WorkspaceModal open onClose={onClose} title={editing?'부품 편집':'부품 상세'} description={editing?'사진 · 품명 · 제조사 · 품번 · OEM 배지 · 닉네임 · 정품(OEM) 번호 · 위험 품목 · 분류 · 적용 차량 · 스펙 · 부품 연결을 고칩니다. 다 고치면 "보기로 돌아가기"를 누르세요.':'부품 정보를 한눈에 봅니다. 정보를 고치려면 "편집"을 누르세요. 부품 설명은 여기서 바로 쓸 수 있습니다.'}>
     {error?<p role="alert" className="text-red-700">{error}</p>:!data?<p>상세 정보를 불러오는 중입니다…</p>:<div className="space-y-6">
       <div className="flex justify-end">{toggle}</div>
 
@@ -123,6 +125,7 @@ export default function PartDetailModal({part,onClose,onPart,onChanged,onRenamed
           <div className="mt-3 border-t border-[#E3E7ED] pt-3"><PartOemBadgeEditor key={'badge'+part.key} part={part} /></div><div className="mt-3 border-t border-[#E3E7ED] pt-3"><PartNeedEditor key={'need'+part.key} part={part} /></div><div className="mt-3 border-t border-[#E3E7ED] pt-3"><NicknamesEditor key={'nick'+part.key} part={part} /></div><div className="mt-3 border-t border-[#E3E7ED] pt-3"><OemNumbersEditor part={part} /></div><div className="mt-3 border-t border-[#E3E7ED] pt-3"><PartClassEditor part={part} /></div></div></div>
         <PartHazardEditor key={'hazard'+part.key} part={part} />
         <PartNoteBox key={'purpose-e'+part.key} part={part} field="purpose" always />
+        <PartFitmentPanel key={'fit'+part.key} part={part} />
         <PartSpecsPanel key={'spec'+part.key} part={part} />
         <PartNoteBox key={'note-e'+part.key} part={part} field="description" always />
         <section><h3 className="mb-3 font-semibold">연결된 부품</h3>{linksView(true)}<div className="mt-3"><PartLinkAdder part={part} parts={data.parts} onLinked={()=>setVersion(v=>v+1)} /></div><p className="mt-2 text-xs text-[#6B7684]">여러 부품을 한 번에 연결하려면 부품 목록에서 체크한 뒤 고급 작업 → 부품 연동을 쓰세요.</p></section>
@@ -141,6 +144,7 @@ export default function PartDetailModal({part,onClose,onPart,onChanged,onRenamed
               {oemNumbers.length>0 && <Row label="정품(OEM) 번호"><span className="flex flex-wrap gap-1.5">{oemNumbers.map((n,i)=><span key={n} className={'rounded-md px-2 py-0.5 text-[12.5px] tabular-nums '+(i===0?'bg-[#13406E] text-white':'bg-white text-[#3F4954] ring-1 ring-[#E3E7ED]')}>{i===0 && <span className="mr-1 text-[10.5px] opacity-80">대표</span>}{n}</span>)}</span></Row>}
               {oemMakers.length>0 && <Row label="OEM 제조사">{oemMakers.join(', ')}</Row>}
               {(cls.type || cls.systems.length>0) && <Row label="부품 분류"><span className="flex flex-wrap items-center gap-1.5">{cls.type && <span className="rounded-md bg-[#EEF3F9] px-2 py-0.5 text-[12.5px] font-medium text-[#13406E]">{cls.type}</span>}{cls.systems.map(name=><span key={name} className="rounded-md bg-white px-2 py-0.5 text-[12.5px] text-[#5C6672] ring-1 ring-[#E3E7ED]">{name}</span>)}</span></Row>}
+              {fitments.length>0 && <Row label="적용 차량"><FitmentList list={fitments} /></Row>}
               {vendorNames.length>0 && <Row label="거래처">{vendorNames.join(', ')}</Row>}
               {formatNeed(need) && <Row label="필요 수량"><b className="tabular-nums">{formatNeed(need)}</b> <span className="text-[12px] text-[#8A93A0]">· 정기 재고 점검</span></Row>}
               <Row label="누적">매입 {num(part.total_quantity)}개 · 예정 {num(part.planned_quantity)}개 · 반품 {num(returned)}개</Row>

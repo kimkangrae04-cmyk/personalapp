@@ -124,5 +124,5 @@ export async function loadCandidateItems() {
 export function filterParts(parts, query) {
   const q = normalize(query);
   // 품번·제조사·정품(OEM) 번호 전체·OEM 제조사·제품명(예전 이름 포함)·닉네임·비고·거래처로 찾는다. 띄어쓰기·점·하이픈 차이는 무시한다.
-  return parts.filter((part) => !q || matchesQuery([part.part_no, part.manufacturer, part.oem_part_no, ...(part.oem_numbers || part.item_oem_numbers || []), part.oem_manufacturer, part.product_name, part.memo, ...part.vendors, ...part.names, ...(part.nicknames || []), part.class_type, ...(part.class_systems || [])], query));
+  return parts.filter((part) => !q || matchesQuery([part.part_no, part.manufacturer, part.oem_part_no, ...(part.oem_numbers || part.item_oem_numbers || []), part.oem_manufacturer, part.product_name, part.memo, ...part.vendors, ...part.names, ...(part.nicknames || []), ...(part.fit_words || []), part.class_type, ...(part.class_systems || [])], query));
 }
