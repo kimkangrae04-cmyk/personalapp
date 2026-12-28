@@ -45,4 +45,23 @@ send({ part_key: key, add: [{ emissions: ['유로 5'] }], remove: [{ models: ['T
 assert.deepEqual(s.table('PartFitment')[0].fitments, [f([], [], ['유로 5'])]);
 send({ part_key: key, remove: [{ emissions: ['euro5'] }] }); assert.equal(s.table('PartFitment').length, 0);
 assert.equal(send({ add: [{ models: ['TGX'] }] }).ok, false);
+
+// 예전 스펙의 배기 규제 옮기기
+{
+  const { migrateEmissionSpecs } = require('../electron/migrate.cjs');
+  const m = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'tm-mig-')));
+  const em = (...values) => ({ key: 'emission', label: '적용 배기 규제', values }), dir = { key: 'direction', label: '방향', values: ['L'] };
+  for (const [k, specs] of [['a', [em('Euro 6')]], ['b', [dir, em('유로5', 'EURO 6')]], ['c', [em('Euro 6')]], ['d', [dir]], ['e', [em()]]]) m.create('PartSpec', { part_key: k, specs });
+  m.create('PartFitment', { part_key: 'b', fitments: [f(['TGX'], ['480']), f(['TGS'], [], ['유로 5'])] });
+  m.create('PartFitment', { part_key: 'c', fitments: [f(['TGS'], [], ['유로 5'])] });
+  let saved = 0;
+  assert.equal(migrateEmissionSpecs(m, { before: (r) => { saved = r.length; } }), 3); assert.equal(saved, 4);
+  const fit = (k) => m.table('PartFitment').find((r) => r.part_key === k)?.fitments;
+  assert.deepEqual(fit('a'), [f([], [], ['유로 6'])]);
+  assert.deepEqual(fit('b'), [f(['TGX'], ['480'], ['유로 5', '유로 6']), f(['TGS'], [], ['유로 5'])]);
+  assert.deepEqual(fit('c'), [f(['TGS'], [], ['유로 5']), f([], [], ['유로 6'])]);
+  assert.equal(fit('e'), undefined);
+  assert.deepEqual(m.table('PartSpec').map((r) => [r.part_key, r.specs]).sort(), [['b', [dir]], ['d', [dir]]]);
+  assert.equal(migrateEmissionSpecs(m, { before: () => assert.fail('두 번째는 할 일이 없다') }), 0);
+}
 console.log('fitment ok');

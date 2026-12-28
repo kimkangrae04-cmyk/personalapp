@@ -11,6 +11,7 @@ const { createTemplates } = require('./templates.cjs');
 const { setupUpdater } = require('./updater.cjs');
 const { createWidgetHost } = require('./widget.cjs');
 const { createInbox, applyRequest, changedEntities } = require('./inbox.cjs');
+const { migrateEmissionSpecs } = require('./migrate.cjs');
 const { createMirror, deactivateMirror, pageAll } = require('./mirror.cjs');
 const share = require('./share.cjs');
 
@@ -58,6 +59,13 @@ function autoBackup() {
     const list = fs.readdirSync(backupDir).filter((f) => f.startsWith('자동백업_')).sort();
     for (const f of list.slice(0, Math.max(0, list.length - 30))) fs.rmSync(path.join(backupDir, f), { force: true });
   } catch (err) { console.error('auto backup failed', err); }
+}
+
+// 예전 스펙의 '적용 배기 규제' → 적용 차량. 옮기기 전 스펙을 backups 에 남긴다. 실패해도 프로그램은 그대로 켜진다
+function moveOldEmissions() {
+  try {
+    migrateEmissionSpecs(store, { before: (rows) => fs.writeFileSync(path.join(backupDir, `배기규제_옮기기전_${new Date().toISOString().replace(/[:.]/g, '-')}.json`), JSON.stringify(rows, null, 1)) });
+  } catch (err) { console.error('emission migrate failed', err); }
 }
 
 async function fetchBytes(url) {
@@ -316,6 +324,7 @@ function registerIpc() {
       fs.writeFileSync(path.join(backupDir, `가져오기전_${day}.json`), JSON.stringify({ ...buildBackup({ store, filesDir }), templates: templates.toBackup() }));
     }
     const result = await importData(data, { store, filesDir, fetchFn: fetchBytes, onProgress: send });
+    moveOldEmissions();
     result.templates = templates.restore(data.templates);
     return result;
   });
@@ -553,6 +562,7 @@ app.whenReady().then(() => {
       log: (what, e) => console.error(what, e),
     }).start();
   } else {
+    moveOldEmissions();
     deactivateMirror(mirrorDir);   // 지점이 아니면 예전 복사본을 위젯이 쓰지 않게
     if (shareConfig.get().mode === 'host') startShareHost();
     // 매입 받기 함: PhotoDrop 같은 다른 프로그램이 놓고 간 매입 요청을 받아 넣는다(덮어쓰기·중복 없음).
