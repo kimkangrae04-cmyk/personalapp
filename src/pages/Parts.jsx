@@ -26,6 +26,11 @@ import PartBasicsEditor from '@/components/PartBasicsEditor';
 import WorkspaceModal from '@/components/WorkspaceModal';
 import CopyPartNo from '@/components/CopyPartNo';
 import SpecBadges from '@/components/SpecBadges';
+import FitmentBadges from '@/components/FitmentBadges';
+import FitmentFilter from '@/components/FitmentFilter';
+import { emptyFitFilter, matchesFitment } from '@/lib/part-fitment';
+import { usePartFitments, withFitments } from '@/lib/part-fitment-store';
+import { usePartSpecs } from '@/lib/part-spec-store';
 import { num, won } from '@/lib/format';
 
 const VIEW_KEY = 'parts-view';
@@ -38,9 +43,12 @@ export default function Parts() {
   const flagsOf = usePartFlags();
   const facets = useFacetList();
   const classes = usePartClasses();
+  const fits = usePartFitments();
+  const specs = usePartSpecs();
   // 정품 번호는 사용자가 정한 순서(맨 앞이 대표)를 반영한다. 분류(종류·장착 부위)도 붙인다.
-  const parts = useMemo(() => rawParts.map(part => { const c = classValue(classes.get(part.key), facets); return { ...withNicknames(withOem(part, oems.get(part.key)), nicks.get(part.key)), class_type: c.type, class_systems: c.systems }; }), [rawParts, oems, nicks, classes, facets]);
+  const parts = useMemo(() => rawParts.map(part => { const c = classValue(classes.get(part.key), facets); return { ...withFitments(withNicknames(withOem(part, oems.get(part.key)), nicks.get(part.key)), fits.get(part.key), specs.get(part.key)?.specs), class_type: c.type, class_systems: c.systems }; }), [rawParts, oems, nicks, classes, facets, fits, specs]);
   const [classSel,setClassSel] = useState({ type: '', system: '' });
+  const [fitSel,setFitSel] = useState(emptyFitFilter); // 적용 차량(모델·마력·배기 규제)
   const [facetOpen,setFacetOpen] = useState(false);
   const [classifyOpen,setClassifyOpen] = useState(false);
   const [renaming,setRenaming] = useState(null);
@@ -68,8 +76,10 @@ export default function Parts() {
   },[refetchImages]);
   useEffect(() => { refresh(); },[refresh]);
   const searched = useMemo(() => selectParts(parts,{query,sort,vendors:selectedVendors,manufacturers:selectedManufacturers}),[parts,query,sort,selectedVendors,selectedManufacturers]);
-  const filtered = useMemo(() => searched.filter(part => matchesClass(part, classSel)),[searched,classSel]);
-  const classCounts = useMemo(() => facetCounts(searched,{ getType: partTypeKey, getSystems: partSystemKeys, typeId: classSel.type === 'none' ? '' : classSel.type }),[searched,classSel.type]);
+  const classed = useMemo(() => searched.filter(part => matchesClass(part, classSel)),[searched,classSel]);
+  const filtered = useMemo(() => classed.filter(part => matchesFitment(part.fitments, fitSel)),[classed,fitSel]);
+  const fitted = useMemo(() => searched.filter(part => matchesFitment(part.fitments, fitSel)),[searched,fitSel]);
+  const classCounts = useMemo(() => facetCounts(fitted,{ getType: partTypeKey, getSystems: partSystemKeys, typeId: classSel.type === 'none' ? '' : classSel.type }),[fitted,classSel.type]);
   const chosenParts=parts.filter(part=>selected.includes(part.key));
   const toggle=key=>setSelected(prev=>prev.includes(key)?prev.filter(item=>item!==key):[...prev,key]);
   const pages = Math.max(1,Math.ceil(filtered.length/50));
@@ -85,14 +95,15 @@ export default function Parts() {
     </div>
     <label className="flex items-center gap-2 rounded-xl border bg-white px-4 py-3">
       <Search className="h-4 w-4 text-[#8A93A0]" />
-      <input aria-label="부품 검색" placeholder="품번, 제조사, 제품명, 닉네임, 거래처, 비고 검색" value={query} onChange={(e)=>{setQuery(e.target.value);setPage(1);}} className="w-full bg-transparent text-sm outline-none" />
+      <input aria-label="부품 검색" placeholder="품번, 제조사, 제품명, 닉네임, 적용 차량, 거래처, 비고 검색" value={query} onChange={(e)=>{setQuery(e.target.value);setPage(1);}} className="w-full bg-transparent text-sm outline-none" />
     </label>
     <PartsControls parts={parts} sort={sort} vendors={selectedVendors} manufacturers={selectedManufacturers}
       onSort={value=>{setSort(value);setPage(1);}}
       onVendors={values=>{setSelectedVendors(values);setPage(1);}}
       onManufacturers={values=>{setSelectedManufacturers(values);setPage(1);}}
-      onReset={()=>{setSort('recent');setSelectedVendors([]);setSelectedManufacturers([]);setPage(1);}} />
+      onReset={()=>{setSort('recent');setSelectedVendors([]);setSelectedManufacturers([]);setFitSel(emptyFitFilter());setPage(1);}} />
     <PartClassFilter facets={facets} counts={classCounts} value={classSel} onChange={value=>{setClassSel(value);setPage(1);}} />
+    <FitmentFilter parts={classed} value={fitSel} onChange={value=>{setFitSel(value);setPage(1);}} />
     <div className="flex flex-wrap items-center gap-2 text-[13px]">
       <button type="button" onClick={()=>setClassifyOpen(true)} className="rounded-lg border border-[#13406E] px-3 py-1.5 text-[#13406E]">분류 정리</button>
       <button type="button" onClick={()=>setFacetOpen(true)} className="rounded-lg border px-3 py-1.5 text-[#5C6672]">분류 관리</button>
@@ -133,7 +144,7 @@ export default function Parts() {
           <tbody>{filtered.slice((current-1)*50,current*50).map(part=><tr key={part.key} tabIndex={0} onClick={()=>setDetailPart(part)} onKeyDown={event=>{if(event.target===event.currentTarget && (event.key==='Enter'||event.key===' ')){event.preventDefault();setDetailPart(part);}}} aria-label={(part.part_no || part.product_name)+' 상세 보기'} className={'cursor-pointer border-t align-top hover:bg-[#F8FAFC] focus:outline focus:outline-[#13406E] '+flagStripe(flagsOf(part.key).level)}>
             <td className="px-4 py-3" onClick={event=>event.stopPropagation()}><input type="checkbox" aria-label={(part.part_no || part.product_name)+' 선택'} checked={selected.includes(part.key)} onChange={()=>toggle(part.key)} /></td>
             <td className="px-2 py-2"><div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-lg border border-[#EEF0F3] bg-[#F5F7FA]">{images.get(part.key)?<img src={images.get(part.key)} alt="" loading="lazy" className="h-full w-full object-cover" />:<Package className="h-4 w-4 text-[#C5CBD3]" strokeWidth={1.5} />}</div></td>
-            <td className="px-4 py-3 font-medium"><span className="inline-flex items-center gap-1"><CopyPartNo value={part.part_no} /><PartFlagIcons labeled flags={flagsOf(part.key)} /></span>{part.oem_numbers?.length>0 && <span className="mt-0.5 block text-[11.5px] font-normal leading-4 text-[#8A93A0] tabular-nums" title={'정품(OEM) 번호: '+part.oem_numbers.join(', ')}>OEM {part.oem_numbers[0]}{part.oem_numbers.length>1 && <span className="ml-1 text-[#AFB6C0]">+{part.oem_numbers.length-1}</span>}</span>}</td><td className="px-4 py-3">{part.manufacturer || '-'}</td><td className="px-4 py-3"><span className="inline-flex items-start gap-1"><button type="button" onClick={event=>{event.stopPropagation();setDetailPart(part);}} className="text-left text-[#13406E] underline">{part.product_name || '부품 상세'}</button><button type="button" onClick={event=>{event.stopPropagation();setRenaming(part);}} title="품명·제조사·품번 수정" aria-label={(part.product_name || part.part_no)+' 수정'} className="shrink-0 rounded p-0.5 text-[#98A1AC] hover:bg-[#EEF3F9] hover:text-[#13406E]"><Pencil className="h-3.5 w-3.5" /></button></span><NicknameLine names={part.nicknames} className="mt-1" /><ClassBadges part={part} className="mt-1" /><SpecBadges partKey={part.key} className="mt-1" /></td>
+            <td className="px-4 py-3 font-medium"><span className="inline-flex items-center gap-1"><CopyPartNo value={part.part_no} /><PartFlagIcons labeled flags={flagsOf(part.key)} /></span>{part.oem_numbers?.length>0 && <span className="mt-0.5 block text-[11.5px] font-normal leading-4 text-[#8A93A0] tabular-nums" title={'정품(OEM) 번호: '+part.oem_numbers.join(', ')}>OEM {part.oem_numbers[0]}{part.oem_numbers.length>1 && <span className="ml-1 text-[#AFB6C0]">+{part.oem_numbers.length-1}</span>}</span>}</td><td className="px-4 py-3">{part.manufacturer || '-'}</td><td className="px-4 py-3"><span className="inline-flex items-start gap-1"><button type="button" onClick={event=>{event.stopPropagation();setDetailPart(part);}} className="text-left text-[#13406E] underline">{part.product_name || '부품 상세'}</button><button type="button" onClick={event=>{event.stopPropagation();setRenaming(part);}} title="품명·제조사·품번 수정" aria-label={(part.product_name || part.part_no)+' 수정'} className="shrink-0 rounded p-0.5 text-[#98A1AC] hover:bg-[#EEF3F9] hover:text-[#13406E]"><Pencil className="h-3.5 w-3.5" /></button></span><NicknameLine names={part.nicknames} className="mt-1" /><ClassBadges part={part} className="mt-1" /><FitmentBadges partKey={part.key} className="mt-1" /><SpecBadges partKey={part.key} className="mt-1" /></td>
             <td className="min-w-[90px] max-w-[180px] px-4 py-3">{part.vendors.join(', ') || '-'}</td><td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{won(part.unit_price)}</td>
             <td className="px-4 py-3 text-right tabular-nums">{num(part.total_quantity)}{part.planned_quantity>0 && <span className="mt-1 block text-xs text-amber-800">예정 {num(part.planned_quantity)}개 별도</span>}</td><td className="whitespace-nowrap px-4 py-3">{part.last_date ? <Link onClick={event=>event.stopPropagation()} to={'/history/'+part.last_date} className="text-[#13406E] underline">{part.last_date}</Link> : <span className="rounded bg-[#F1F3F5] px-1.5 py-0.5 text-[11.5px] text-[#5C6672]">직접 등록 · 매입 전</span>}</td>
             <td className="max-w-[200px] whitespace-pre-wrap break-words px-4 py-3">{part.memo}</td>

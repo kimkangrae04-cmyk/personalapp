@@ -14,6 +14,7 @@ import ItemPastPurchases from '@/components/ItemPastPurchases';
 import ItemCheaperAlert from '@/components/ItemCheaperAlert';
 import ItemCautionCard from '@/components/ItemCautionCard';
 import ItemSpecsEditor from '@/components/ItemSpecsEditor';
+import { ItemFitmentInput } from '@/components/FitmentEditor';
 import { ItemNicknamesInput } from '@/components/PartNicknames';
 import { formItemKey } from '@/lib/item-links';
 import ItemClassEditor from '@/components/ItemClassEditor';
@@ -34,7 +35,7 @@ export default function VendorBlock({ block, index = 0, vendors = [], onChange, 
 
   const selectCandidate = (itemKey, candidate) => onChange({ ...block,
     vendor: block.vendor || candidate.vendor_name,
-    items: block.items.map(item => item.key === itemKey ? { ...item, ...candidatePatch(candidate), oem_auto: undefined, oem_auto_skip: itemOemNumbers(candidate).length > 0 } : item) });
+    items: block.items.map(item => item.key === itemKey ? { ...item, ...candidatePatch(candidate), fitments: undefined, oem_auto: undefined, oem_auto_skip: itemOemNumbers(candidate).length > 0 } : item) });
   const addItem = () => onChange({ ...block, items: [...block.items, emptyItem()] });
 
   const removeItem = (itemKey) => {
@@ -147,6 +148,7 @@ export default function VendorBlock({ block, index = 0, vendors = [], onChange, 
             </div>
             <ItemPastPurchases item={item} />
             <ItemClassEditor item={item} />
+            <ItemFitmentInput item={item} onChange={fitments=>updateItem(item.key,{fitments})} />
             <ItemSpecsEditor item={item} onChange={specs=>updateItem(item.key,{specs})} />
             <ItemLinksEditor item={item} value={item.links || []} onChange={links=>updateItem(item.key,{links})} formItems={linkOptions} />
           </div>

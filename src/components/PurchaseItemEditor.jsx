@@ -10,6 +10,8 @@ import { itemOemNumbers } from '@/lib/search';
 import ItemLinksEditor from '@/components/ItemLinksEditor';
 import { collectItemLinks, formItemKey, saveItemLinks } from '@/lib/item-links';
 import ItemSpecsEditor from '@/components/ItemSpecsEditor';
+import { ItemFitmentInput } from '@/components/FitmentEditor';
+import { saveChangedFitments } from '@/lib/part-fitment-store';
 import { ItemNicknamesInput } from '@/components/PartNicknames';
 import { PART_NICKNAMES_QUERY, loadPartNicknames, savePartNicknames } from '@/lib/part-nicknames';
 import ItemClassEditor from '@/components/ItemClassEditor';
@@ -32,6 +34,7 @@ export default function PurchaseItemEditor({ item, onSave, onCancel }) {
   });
   const [links, setLinks] = useState([]);
   const [specs, setSpecs] = useState(undefined); // 손대지 않으면 undefined (부품 스펙을 바꾸지 않음)
+  const [fitments, setFitments] = useState(undefined); // 손대지 않으면 undefined (적용 차량을 바꾸지 않음)
   const [nicknames, setNicknames] = useState(undefined); // 손대지 않으면 undefined (부품 닉네임을 바꾸지 않음)
   const [oemAuto, setOemAuto] = useState({ auto: undefined, skip: itemOemNumbers(item).length > 0 }); // 호환 정품 번호 자동 채우기
   const [oemBadge, setOemBadgeDraft] = useState(undefined); // 손대지 않으면 undefined (OEM 배지를 바꾸지 않음)
@@ -39,7 +42,7 @@ export default function PurchaseItemEditor({ item, onSave, onCancel }) {
   const [error, setError] = useState('');
   const change = (field, value) => setDraft((prev) => ({ ...prev, [field]: value }));
   // 후보를 고르면 부품 정보(품번·제조사·제품명·정품 번호·정품 제조사)만 채운다. 수량·단가·비고는 이 매입 값을 그대로 둔다.
-  const pick = (c) => { const p = candidatePatch(c); setDraft((prev) => ({ ...prev, part_no: p.part_no, manufacturer: p.manufacturer, product_name: p.product_name, oem_numbers: p.oem_part_nos.length ? p.oem_part_nos : prev.oem_numbers, oem_manufacturer: p.oem_manufacturer || prev.oem_manufacturer })); if (p.oem_part_nos.length) setOemAuto({ auto: undefined, skip: true }); };
+  const pick = (c) => { const p = candidatePatch(c); setFitments(undefined); setDraft((prev) => ({ ...prev, part_no: p.part_no, manufacturer: p.manufacturer, product_name: p.product_name, oem_numbers: p.oem_part_nos.length ? p.oem_part_nos : prev.oem_numbers, oem_manufacturer: p.oem_manufacturer || prev.oem_manufacturer })); if (p.oem_part_nos.length) setOemAuto({ auto: undefined, skip: true }); };
   const submit = async (event) => {
     event.preventDefault();
     setError('');
@@ -61,6 +64,9 @@ export default function PurchaseItemEditor({ item, onSave, onCancel }) {
           if (key && specsKey(specs) !== specsKey(stored.get(key)?.specs || [])) await savePartSpecs(key, specs, stored.get(key));
         } catch (specErr) { alertDialog({ title: '수정 내용은 저장했지만 스펙을 저장하지 못했습니다', description: '부품 상세 → 편집에서 다시 넣어 주세요. ' + (specErr?.message || '') }); }
       }
+      // 고친 적용 차량(모델·마력·배기 규제)
+      try { await saveChangedFitments([{ key: formItemKey(draft), fitments }]); }
+      catch (fitErr) { alertDialog({ title: '수정 내용은 저장했지만 적용 차량을 저장하지 못했습니다', description: '부품 상세 → 편집에서 다시 넣어 주세요. ' + (fitErr?.message || '') }); }
       // 고친 닉네임은 수정한 품번·제조사·제품명의 부품 닉네임으로 저장한다.
       if (nicknames !== undefined) {
         try {
@@ -113,6 +119,7 @@ export default function PurchaseItemEditor({ item, onSave, onCancel }) {
       <ItemNicknamesInput item={{ ...draft, nicknames }} partKeyOf={formItemKey} onChange={setNicknames} />
       <ItemOemBadgeInput item={{ ...draft, oem_badge: oemBadge }} partKeyOf={formItemKey} onChange={setOemBadgeDraft} />
       <ItemClassEditor item={draft} />
+      <ItemFitmentInput item={{ ...draft, fitments }} onChange={setFitments} />
       <ItemSpecsEditor item={{ ...draft, key: item.id, specs }} onChange={setSpecs} />
       <ItemLinksEditor item={{ ...draft, key: item.id }} value={links} onChange={setLinks} />
       <p className="text-[11.5px] text-[#8A93A0]">여기서는 새 연결을 추가합니다. 이미 있는 연결은 부품 상세의 '연결된 부품'에서 보고 해제할 수 있습니다.</p>

@@ -14,6 +14,9 @@ import { combinedSuggestion, savePartClasses, useClassExamples, useFacetList, us
 import { facetKey } from '@/lib/part-facets';
 import { chipClass } from '@/components/PartClassEditor';
 import SpecsEditor from '@/components/SpecsEditor';
+import FitmentEditor from '@/components/FitmentEditor';
+import { cleanFitments } from '@/lib/part-fitment';
+import { savePartFitments } from '@/lib/part-fitment-store';
 import { savePartSpecs } from '@/lib/part-spec-store';
 import { cleanSpecs } from '@/lib/part-specs';
 
@@ -25,6 +28,7 @@ export default function NewPartModal({ parts, onClose, onCreated, initial }) {
   const [form, setForm] = useState(() => ({ ...empty, ...(initial || {}) }));
   const [cls, setCls] = useState({ type: '', systems: [] });
   const [specs, setSpecs] = useState([]);
+  const [fitments, setFitments] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const facets = useFacetList();
@@ -46,6 +50,7 @@ export default function NewPartModal({ parts, onClose, onCreated, initial }) {
       await base44.entities.ManualPart.create({ ...clean, oem_part_nos: form.oem, oem_manufacturer: form.oem_manufacturer.trim(), memo: form.memo.trim() });
       if (form.image_url) await attachPartImages([{ part_key: key, file_url: form.image_url }]);
       if (cls.type || cls.systems.length) await savePartClasses([{ key, ...cls }], classes);
+      if (cleanFitments(fitments).length) await savePartFitments(key, fitments, null);
       if (cleanSpecs(specs).length) await savePartSpecs(key, specs, null);
       queryClientInstance.invalidateQueries({ queryKey: ['purchase-candidates'] });
       await onCreated?.(key, clean);
@@ -77,7 +82,11 @@ export default function NewPartModal({ parts, onClose, onCreated, initial }) {
         <p className="text-[11.5px] text-[#8A93A0]">목록에 없는 종류·부위는 저장 후 부품 상세에서 직접 입력해 추가할 수 있습니다.</p>
       </div>
       <div className="space-y-2 rounded-xl border border-[#E6E8EC] p-3">
-        <p className="text-[12.5px] font-semibold text-[#5C6672]">스펙 · 선택 <span className="font-normal text-[#8A93A0]">(방향 L·R, 적용 배기 규제, 길이·나사 규격 등)</span></p>
+        <p className="text-[12.5px] font-semibold text-[#5C6672]">적용 차량 · 선택 <span className="font-normal text-[#8A93A0]">(차량 모델 · 마력 · 적용 배기 규제)</span></p>
+        <FitmentEditor value={fitments} onChange={setFitments} disabled={busy} />
+      </div>
+      <div className="space-y-2 rounded-xl border border-[#E6E8EC] p-3">
+        <p className="text-[12.5px] font-semibold text-[#5C6672]">스펙 · 선택 <span className="font-normal text-[#8A93A0]">(방향 L·R, 길이·나사 규격 등)</span></p>
         <SpecsEditor value={specs} onChange={setSpecs} disabled={busy} />
       </div>
       {duplicate && <p className="rounded-lg bg-amber-50 p-3 text-[13px] text-amber-900">이미 목록에 있는 부품입니다: {duplicate.part_no || '-'} · {duplicate.manufacturer || '-'} · {duplicate.product_name || '-'}</p>}

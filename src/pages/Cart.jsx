@@ -6,6 +6,11 @@ import CartFormDialog from '@/components/CartFormDialog';
 import CartPresetPanel from '@/components/CartPresetPanel';
 import { setActivePreset, useActivePreset } from '@/lib/cart-presets';
 import SpecBadges from '@/components/SpecBadges';
+import FitmentBadges from '@/components/FitmentBadges';
+import FitmentFilter from '@/components/FitmentFilter';
+import { emptyFitFilter, fitFilterCount, matchesFitment } from '@/lib/part-fitment';
+import { usePartFitments, withFitments } from '@/lib/part-fitment-store';
+import { usePartSpecs } from '@/lib/part-spec-store';
 import { loadParts } from '@/lib/parts';
 import { selectParts } from '@/lib/part-filters';
 import { usePartOems, withOem } from '@/lib/part-oem';
@@ -41,18 +46,23 @@ export default function Cart() {
   const flagsOf = usePartFlags();
   const facets = useFacetList();
   const classes = usePartClasses();
+  const fits = usePartFitments();
+  const specs = usePartSpecs();
   const { images } = usePartImages();
-  const parts = useMemo(() => raw.map((p) => { const c = classValue(classes.get(p.key), facets); return { ...withNicknames(withOem(p, oems.get(p.key)), nicks.get(p.key)), class_type: c.type, class_systems: c.systems }; }), [raw, oems, nicks, classes, facets]);
+  const parts = useMemo(() => raw.map((p) => { const c = classValue(classes.get(p.key), facets); return { ...withFitments(withNicknames(withOem(p, oems.get(p.key)), nicks.get(p.key)), fits.get(p.key), specs.get(p.key)?.specs), class_type: c.type, class_systems: c.systems }; }), [raw, oems, nicks, classes, facets, fits, specs]);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('recent');
   const [vendors, setVendors] = useState([]);
   const [makers, setMakers] = useState([]);
   const [classSel, setClassSel] = useState({ type: '', system: '' });
+  const [fitSel, setFitSel] = useState(emptyFitFilter);
   const [shown, setShown] = useState(20);
   const searched = useMemo(() => selectParts(parts, { query, sort, vendors, manufacturers: makers }), [parts, query, sort, vendors, makers]);
-  const results = useMemo(() => searched.filter((p) => matchesClass(p, classSel)), [searched, classSel]);
-  const counts = useMemo(() => facetCounts(searched, { getType: partTypeKey, getSystems: partSystemKeys, typeId: classSel.type === 'none' ? '' : classSel.type }), [searched, classSel.type]);
-  const filtering = query.trim() || vendors.length || makers.length || classSel.type || classSel.system;
+  const classed = useMemo(() => searched.filter((p) => matchesClass(p, classSel)), [searched, classSel]);
+  const results = useMemo(() => classed.filter((p) => matchesFitment(p.fitments, fitSel)), [classed, fitSel]);
+  const fitted = useMemo(() => searched.filter((p) => matchesFitment(p.fitments, fitSel)), [searched, fitSel]);
+  const counts = useMemo(() => facetCounts(fitted, { getType: partTypeKey, getSystems: partSystemKeys, typeId: classSel.type === 'none' ? '' : classSel.type }), [fitted, classSel.type]);
+  const filtering = query.trim() || vendors.length || makers.length || classSel.type || classSel.system || fitFilterCount(fitSel);
   const inCart = useMemo(() => new Map(cart.map((it) => [it.key, it])), [cart]);
 
   const allSelected = cart.length > 0 && selected.size === cart.length;
@@ -75,8 +85,9 @@ export default function Cart() {
         <Search className="h-4 w-4 text-[#8A93A0]" />
         <input aria-label="부품 검색" autoFocus placeholder="품번, 정품(OEM) 번호, 제조사, 제품명, 닉네임, 거래처, 비고, 분류 검색" value={query} onChange={(e) => { setQuery(e.target.value); setShown(20); }} className="w-full bg-transparent text-sm outline-none" />
       </label>
-      <PartsControls parts={parts} sort={sort} vendors={vendors} manufacturers={makers} onSort={setSort} onVendors={setVendors} onManufacturers={setMakers} onReset={() => { setSort('recent'); setVendors([]); setMakers([]); }} />
+      <PartsControls parts={parts} sort={sort} vendors={vendors} manufacturers={makers} onSort={setSort} onVendors={setVendors} onManufacturers={setMakers} onReset={() => { setSort('recent'); setVendors([]); setMakers([]); setFitSel(emptyFitFilter()); }} />
       <PartClassFilter facets={facets} counts={counts} value={classSel} onChange={(v) => { setClassSel(v); setShown(20); }} />
+      <FitmentFilter parts={classed} value={fitSel} onChange={(v) => { setFitSel(v); setShown(20); }} />
       {error ? <p role="alert" className="text-sm text-red-700">부품을 불러오지 못했습니다.</p>
         : isLoading ? <p className="flex items-center gap-2 text-sm text-[#6B7684]"><Loader2 className="h-4 w-4 animate-spin" />부품을 불러오는 중입니다</p>
         : !filtering ? <p className="text-[13px] text-[#8A93A0]">검색어를 입력하거나 분류·거래처·제조사를 고르면 부품이 나옵니다. (전체 {num(parts.length)}종)</p>
@@ -90,6 +101,7 @@ export default function Cart() {
                 <p className="truncate text-[12px] text-[#8A93A0]">{p.oem_numbers?.length ? 'OEM ' + p.oem_numbers[0] + (p.oem_numbers.length > 1 ? ' +' + (p.oem_numbers.length - 1) : '') + ' · ' : ''}{p.vendors.join(', ') || '매입 기록 없음'} · 최근 {won(p.unit_price)}</p>
                 <NicknameLine names={p.nicknames} className="mt-0.5" />
                 <ClassBadges part={p} className="mt-0.5" />
+                <FitmentBadges partKey={p.key} className="mt-0.5" />
                 <SpecBadges partKey={p.key} className="mt-0.5" />
               </button>
               <PartFlagIcons labeled flags={f} />

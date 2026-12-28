@@ -13,6 +13,7 @@ import { resolveNames } from '@/lib/name-conflicts';
 import { formItemKey } from '@/lib/item-links';
 import { loadPartSpecs, savePartSpecs } from '@/lib/part-spec-store';
 import { specsKey } from '@/lib/part-specs';
+import { saveChangedFitments } from '@/lib/part-fitment-store';
 import { HAZARD_MESSAGE, findHazardItems } from '@/lib/part-flags';
 import { cleanNicknames, loadPartNicknames, savePartNicknames } from '@/lib/part-nicknames';
 import { fetchPartBadges, hasOemBadge, setOemBadge } from '@/lib/part-badges';
@@ -146,6 +147,9 @@ export async function savePurchase(date, blocks) {
       }
     } catch (err) { alertDialog({ title: '매입은 저장했지만 스펙을 저장하지 못했습니다', description: '부품 상세에서 다시 넣어 주세요. ' + (err?.message || '') }); }
   }
+  // 품목마다 넣은 적용 차량(모델·마력·배기 규제). 손댄 품목만 저장한다.
+  try { await saveChangedFitments((blocks || []).filter((b) => String(b.vendor || '').trim()).flatMap((b) => b.items || []).map((it) => ({ key: formItemKey(it), fitments: it.fitments }))); }
+  catch (err) { alertDialog({ title: '매입은 저장했지만 적용 차량을 저장하지 못했습니다', description: '부품 상세 → 편집에서 다시 넣어 주세요. ' + (err?.message || '') }); }
   // 품목마다 넣은 닉네임. 손댄 품목만, 저장된 닉네임과 다를 때만 저장한다.
   const nickItems = (blocks || []).filter((b) => String(b.vendor || '').trim()).flatMap((b) => b.items || []).filter((it) => it.nicknames !== undefined && formItemKey(it));
   if (nickItems.length) {

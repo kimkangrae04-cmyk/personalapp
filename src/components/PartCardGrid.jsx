@@ -5,6 +5,7 @@ import { friendlyError, num, won } from '@/lib/format';
 import { setPartImage, uploadPartPhoto } from '@/lib/part-images';
 import CopyPartNo from '@/components/CopyPartNo';
 import SpecBadges from '@/components/SpecBadges';
+import FitmentBadges from '@/components/FitmentBadges';
 import { NicknameLine } from '@/components/PartNicknames';
 import { PartFlagIcons } from '@/components/PartFlags';
 import { flagBorder, usePartFlags } from '@/lib/part-flags';
@@ -79,6 +80,7 @@ function PartCard({ part, photo, checked, onToggle, onOpen, onRename, flags }) {
       <div className="mt-1 flex items-start gap-1"><div className="line-clamp-2 min-w-0 flex-1 text-[13px] leading-[1.35] text-[#16202A]">{part.product_name || '-'}</div>{onRename && <button type="button" onClick={(event) => { event.stopPropagation(); onRename(); }} title="부품 이름 바꾸기" aria-label={(part.product_name || part.part_no) + ' 이름 바꾸기'} className="shrink-0 rounded p-0.5 text-[#98A1AC] hover:bg-[#EEF3F9] hover:text-[#13406E]"><Pencil className="h-3.5 w-3.5" /></button>}</div>
       <NicknameLine names={part.nicknames} className="mt-1" />
       <ClassBadges part={part} className="mt-1" />
+      <FitmentBadges partKey={part.key} className="mt-1" />
       <SpecBadges partKey={part.key} className="mt-1" />
 
       <div className="mt-auto flex items-center justify-end gap-1.5 border-t border-dashed border-[#E6E8EC] pb-2.5 pt-2 text-[12px] text-[#6B7684]">

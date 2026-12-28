@@ -24,6 +24,7 @@ import CautionTab from '@/components/widget/CautionTab';
 import CautionCard from '@/components/widget/CautionCard';
 import { groupsForPart, readPractitioner, savePractitioner, useCautionGroups } from '@/lib/caution-groups';
 import { partKey } from '@/lib/parts';
+import { ItemFitmentInput } from '@/components/FitmentEditor';
 
 const field = 'h-9 w-full min-w-0 rounded-lg border border-[#DDE1E7] bg-white px-2.5 text-[13px] outline-none transition placeholder:text-[#A6AEB9] focus:border-[#13406E] focus:ring-2 focus:ring-[#13406E]/10';
 const drag = { WebkitAppRegion: 'drag' };
@@ -202,14 +203,15 @@ function NotesTab({ tick, practitioner, onCaution }) {
         <VendorNoField vendors={vendors} value={vno} name={draft.vendor_name} planned={planned} onChange={pickNo} onEnter={focusPart} onManage={() => setManage(true)} />
         <div ref={partRef} className="grid grid-cols-2 gap-2">
           <PartAutocomplete value={draft.part_no} field="part_no" vendor={draft.vendor_name} onChange={(v) => set({ part_no: v })}
-            onSelect={(c) => { const p = candidatePatch(c); setDraft((d) => ({ ...d, ...p, quantity: d.quantity || '1', unit_price: d.unit_price || p.unit_price, memo: d.memo })); focusQty(); }} placeholder="품번" className={field} compact />
+            onSelect={(c) => { const p = candidatePatch(c); setDraft((d) => ({ ...d, ...p, fitments: null, quantity: d.quantity || '1', unit_price: d.unit_price || p.unit_price, memo: d.memo })); focusQty(); }} placeholder="품번" className={field} compact />
           <PartAutocomplete value={draft.product_name} field="product_name" vendor={draft.vendor_name} onChange={(v) => set({ product_name: v })}
-            onSelect={(c) => { const p = candidatePatch(c); setDraft((d) => ({ ...d, ...p, quantity: d.quantity || '1', unit_price: d.unit_price || p.unit_price, memo: d.memo })); focusQty(); }} placeholder="제품명" className={field} compact />
+            onSelect={(c) => { const p = candidatePatch(c); setDraft((d) => ({ ...d, ...p, fitments: null, quantity: d.quantity || '1', unit_price: d.unit_price || p.unit_price, memo: d.memo })); focusQty(); }} placeholder="제품명" className={field} compact />
         </div>
         {cautions.length > 0 && <CautionCard groups={cautions} selfNo={draft.part_no} selfKey={draft.manufacturer ? partKey(draft) : ''} checked={checked} onCheck={toggleCheck} onEdit={practitioner ? (g) => onCaution({ group: g }) : undefined} title="부품 주의사항" />}
         {practitioner && !cautions.length && (draft.part_no || draft.product_name).trim() && <button type="button" onClick={() => onCaution({ part: { part_no: draft.part_no, manufacturer: draft.manufacturer, product_name: draft.product_name } })}
           className="inline-flex items-center gap-1 rounded-md px-1 text-[12px] font-medium text-[#7A4B00] hover:bg-[#FFF4DB]"><AlertTriangle className="h-3.5 w-3.5" />이 부품 주의사항 만들기</button>}
         {draft.manufacturer && <p className="-mt-0.5 px-0.5 text-[11.5px] text-[#6B7684]">제조사 <b className="font-medium text-[#3F4954]">{draft.manufacturer}</b>{draft.oem_part_no && <> · OEM {draft.oem_part_no}</>}</p>}
+        <ItemFitmentInput compact className="" item={{ ...draft, fitments: draft.fitments ?? undefined }} onChange={(fitments) => set({ fitments })} />
         <div className="grid grid-cols-[64px_1fr] gap-2">
           <input aria-label="수량" inputMode="decimal" value={draft.quantity} onChange={(e) => set({ quantity: e.target.value.replace(/[^\d.]/g, '') })} placeholder="수량" className={field + ' text-center tabular-nums'} />
           <input aria-label="단가" inputMode="numeric" value={draft.unit_price ? Number(String(draft.unit_price).replace(/,/g, '')).toLocaleString('ko-KR') : ''} onChange={(e) => set({ unit_price: e.target.value.replace(/[^\d.]/g, '') })} placeholder="단가 (부가세 별도)" className={field + ' tabular-nums'} />
