@@ -223,5 +223,35 @@ assert.equal(applyRequest(s, { request_id: 'pd-test-0014', nicknames: [{ part_ke
   await box.run();
   assert.deepEqual(told, ['PartImage']); assert.equal(JSON.parse(fs.readFileSync(path.join(fst.dir, 'PartImage.json'), 'utf8')).length, 1);
   assert.equal(JSON.parse(fs.readFileSync(path.join(fdir, 'done', 'pd-photo-9.json'), 'utf8')).photos[0].added, true);
-  console.log('inbox ok');
+  // 반품: 매입 기록에서 그대로 옮겨 적고, 여러 번·여러 PC에서 보내도 한 줄만
+const rs = new Store(path.join(dir, 'returns'));
+const buy = rs.create('PurchaseItem', { purchase_date: '2026-12-20', purchase_status: 'confirmed', vendor_name: '원오토', part_no: '81.27120-6198', manufacturer: 'WABCO', product_name: 'ABS 센서', quantity: 3, unit_price: 140000 });
+const later = rs.create('PurchaseItem', { purchase_date: '2027-01-20', purchase_status: 'planned', vendor_name: '원오토', part_no: 'P1', quantity: 3 });
+const ret = (n, ...list) => applyRequest(rs, { request_id: 'pd-ret-' + String(n).padStart(4, '0'), source: 'PhotoDrop', returns: list }, '2026-12-30');
+const one = { job: 'job-0001', ref: 'job-0001:a', source_purchase_id: buy.id, return_date: '2026-12-30', quantity: 2, memo: '불량' };
+const q1 = ret(1, one); const line = rs.table('ReturnItem')[0];
+assert.equal(q1.ok, true); assert.deepEqual(changedEntities(q1), ['ReturnItem']);
+assert.deepEqual([line.vendor_name, line.part_no, line.manufacturer, line.quantity, line.unit_price, line.source_purchase_date, line.memo, line.part_key], ['원오토', '81.27120-6198', 'WABCO', 2, 140000, '2026-12-20', '불량', '["part","81.27120-6198","wabco"]']);
+const q2 = ret(2, one); assert.equal(rs.table('ReturnItem').length, 1); assert.deepEqual(changedEntities(q2), []);
+// 수량을 고치면 바꿔 적고, 남은 수량을 넘으면 적지 않고 까닭을 알린다
+ret(3, { ...one, ref: 'job-0001:b', quantity: 1 }); assert.deepEqual(rs.table('ReturnItem').map((r) => r.quantity), [1]);
+const q4 = ret(4, { ...one, job: 'job-0002', ref: 'job-0002:a', quantity: 3 }); assert.equal(q4.ok, false); assert.ok(q4.errors[0].reason.includes('2개')); assert.equal(q4.errors[0].job, 'job-0002');
+assert.equal(rs.table('ReturnItem').length, 1);
+// 매입 기록 번호가 없으면 부품·거래처·매입일로 찾는다. 매입 예정·매입일보다 앞선 날짜·없는 매입은 안 된다
+const q5 = ret(5, { job: 'job-0002', ref: 'job-0002:b', part_key: '["part","81.27120-6198","wabco"]', vendor_name: '원오토', purchase_date: '2026-12-20', return_date: '2026-12-29', quantity: 2 });
+assert.equal(q5.ok, true); assert.equal(rs.table('ReturnItem').length, 2);
+for (const bad of [{ source_purchase_id: later.id }, { source_purchase_id: 'none' }, { return_date: '2026-12-01' }, { return_date: '어제' }, { quantity: 0 }, { ref: '' }, { job: '../x' }]) assert.equal(ret(6, { ...one, job: 'job-0003', ref: 'job-0003:a', quantity: 1, ...bad }).ok, false);
+assert.equal(rs.table('ReturnItem').length, 2);
+// 되돌리기: 이 반품이 적은 줄만 지운다. 늦게 온 예전 요청은 다시 넣지 않는다
+const q7 = ret(7, { job: 'job-0001', cancel: true }); assert.equal(q7.returns[0].cancelled, 1); assert.equal(rs.table('ReturnItem').length, 1);
+ret(8, one); assert.equal(rs.table('ReturnItem').length, 1);
+ret(9, { ...one, ref: 'job-0001:c', quantity: 1 }); assert.equal(rs.table('ReturnItem').length, 2);
+// 사람이 이미 적은 같은 반품이 있으면 더 적지 않고, 되돌려도 그것은 지우지 않는다
+const buy2 = rs.create('PurchaseItem', { purchase_date: '2026-12-21', vendor_name: '원오토', part_no: 'H1', quantity: 1, unit_price: 5 });
+rs.create('ReturnItem', { return_date: '2026-12-30', source_purchase_id: buy2.id, vendor_name: '원오토', quantity: 1 });
+const q10 = ret(10, { job: 'job-0009', ref: 'job-0009:a', source_purchase_id: buy2.id, return_date: '2026-12-30', quantity: 1 });
+assert.equal(q10.ok, true); assert.equal(q10.returns[0].existed, true); assert.equal(rs.table('ReturnItem').filter((r) => r.source_purchase_id === buy2.id).length, 1);
+ret(11, { job: 'job-0009', cancel: true }); assert.equal(rs.table('ReturnItem').filter((r) => r.source_purchase_id === buy2.id).length, 1);
+assert.equal(rs.table('PurchaseItem').length, 3, '매입 기록은 그대로');
+console.log('inbox ok');
 })().catch((e) => { console.error(e); process.exit(1); });
