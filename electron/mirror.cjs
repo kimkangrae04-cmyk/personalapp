@@ -12,7 +12,7 @@ const path = require('path');
 const MIRROR_ENTITIES = [
   'PurchaseItem', 'Vendor', 'Manufacturer', 'ManualPart', 'PartClass', 'PartCompatibility',
   'PartHazard', 'PartNickname', 'PartOem', 'PartSpec', 'PartFitment', 'PartStockNeed', 'PriceQuote', 'CautionGroup',
-  'PartImage',
+  'PartImage', 'ReturnItem',
 ];
 
 const FILE_SCHEME = 'tmfile://local/';

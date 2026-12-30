@@ -20,11 +20,18 @@
 //   이 기능이 있는 거래 관리자는 inbox\features.txt 에 part-photos 라고 적어 둔다(위젯은 이것을 보고 보낸다).
 //     "fitments": [ { "part_key": "…" (또는 part_no·manufacturer·product_name), "add": [ { "models": ["TGX"], "powers": ["480"], "emissions": ["유로 6"] } ], "remove": [ …같은 모양 ] } ]
 //   적용 차량(모델·마력·배기 규제) 더하기·빼기. 한 줄 = 함께 맞는 조합, 비운 칸은 정하지 않음. 뺄 것은 값이 모두 같은 줄만 뺀다. (features.txt: part-fitment)
+//     "returns": [ { "job": "반품 목록의 번호", "ref": "확인할 때마다 하나뿐인 이름", "return_date": "2026-12-30", "quantity": 1, "memo": "불량",
+//                    "source_purchase_id": "매입 기록 id" (없으면 part_key·vendor_name·purchase_date로 찾는다) },
+//                  { "job": "…", "cancel": true } ]   ← 반품 내역에 적기 · 적은 것 되돌리기 (features.txt: part-return)
+//   반품: '새 반품일 등록' 화면(src/lib/catalog.js collectReturns)과 같은 규칙. 매입 기록이 있어야 하고, 남은 수량보다 많이 반품할 수 없다.
+//   같은 job은 늘 한 줄이다(고치면 바꿔 적는다). 한 번 다룬 ref는 InboxReturn 표에 적어 두어 여러 PC가 보내도 한 번만 들어간다.
+//   사람이 화면에서 적은 반품은 바꾸거나 지우지 않는다. 같은 매입·같은 날·같은 수량이 이미 있으면 그것으로 친다.
 //   닉네임은 거래 관리자 화면과 같은 곳(PartNickname, 부품 키마다 한 줄)에 저장한다. 목록을 통째로 바꾸지 않고
 //   더할 것·뺄 것만 받으므로, 그사이 거래 관리자에서 고친 닉네임이 지워지지 않는다.
 //
 // 지키는 것
 //  - 덮어쓰지 않는다: 새 기록만 더한다(store.create). 기존 매입에서 바꾸는 것은 vendor_changes의 거래처뿐이다.
+//    지우는 것은 이 받기 함이 넣은 반품(inbox_job)뿐이다.
 //  - 두 번 들어가지 않는다: 들어간 기록마다 inbox_ref(요청 번호#순서)를 남기고, 같은 inbox_ref가 이미 있으면 넣지 않는다.
 //    같은 요청 파일을 다시 놓거나, 넣는 도중 꺼졌다 켜져도 한 번만 들어간다.
 //  - 화면의 매입 저장과 같은 규칙: 거래처 '미정'은 미래 날짜만, 위험 품목은 넣지 않음,
@@ -37,7 +44,7 @@ const clean = (v) => String(v ?? '').trim();
 const lower = (v) => clean(v).toLocaleLowerCase();
 const num = (v) => { const n = Number(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0; };
 const partKey = (it) => { const no = clean(it.part_no); return JSON.stringify([no ? 'part' : 'name', lower(no || it.product_name), lower(it.manufacturer)]); };
-const FEATURES = ['part-photos', 'purchase-vendor', 'part-fitment'];
+const FEATURES = ['part-photos', 'purchase-vendor', 'part-fitment', 'part-return'];
 const MAX_PHOTO = 8 * 1024 * 1024;
 // 내용 첫머리로 사진 종류 확인 (적어 온 종류는 믿지 않는다)
 function photoType(b) {
@@ -58,6 +65,7 @@ function changedEntities(r) {
   if ((r?.nicknames || []).some((n) => n.changed)) out.push('PartNickname');
   if ((r?.photos || []).some((p) => p.added)) out.push('PartImage');
   if ((r?.fitments || []).some((f) => f.changed)) out.push('PartFitment');
+  if ((r?.returns || []).some((x) => x.changed)) out.push('ReturnItem');
   return out;
 }
 // 적용 차량 정리: 화면(src/lib/part-fitment.js)의 cleanFitments와 같은 규칙 (test/fitment.test.mjs 가 둘이 같은지 확인)
@@ -110,7 +118,8 @@ function applyRequest(store, req, today = calendarToday(), { save = null } = {})
   const newPhotos = Array.isArray(req.photos) ? req.photos.slice(0, 10) : [];
   const moves = Array.isArray(req.vendor_changes) ? req.vendor_changes.slice(0, 300) : [];
   const fitChanges = Array.isArray(req.fitments) ? req.fitments.slice(0, 50) : [];
-  if (!items.length && !newVendors.length && !nickChanges.length && !newPhotos.length && !moves.length && !fitChanges.length) return { ...out, ok: false, errors: ['넣을 매입이 없습니다'] };
+  const returns = Array.isArray(req.returns) ? req.returns.slice(0, 50) : [];
+  if (!items.length && !newVendors.length && !nickChanges.length && !newPhotos.length && !moves.length && !fitChanges.length && !returns.length) return { ...out, ok: false, errors: ['넣을 매입이 없습니다'] };
   out.nicknames = [];
   // 부품 닉네임: 화면(part-nicknames.js)의 cleanNicknames와 같은 규칙 (공백 정리, 60자, 대소문자 무시 중복 제거, 20개까지)
   const cleanNicks = (values) => {
@@ -198,6 +207,48 @@ function applyRequest(store, req, today = calendarToday(), { save = null } = {})
     if (isNew) store.create('Vendor', { name: to });
     store.update('PurchaseItem', rid, { vendor_name: to });
     out.vendor_changes.push({ id: rid, vendor_name: to, changed: true, ...(isNew ? { new_vendor: true } : {}) });
+  }
+  if (returns.length) out.returns = [];
+  for (const c of returns) {
+    const job = clean(c && c.job), ref = clean(c && c.ref).slice(0, 200);
+    const fail = (reason) => out.errors.push({ job, reason });
+    if (!/^[A-Za-z0-9_-]{4,60}$/.test(job)) { fail('반품 번호를 확인하세요'); continue; }
+    const mine = store.table('ReturnItem').filter((r) => r.inbox_job === job);
+    if (c.cancel) {
+      for (const r of mine) store.delete('ReturnItem', r.id);
+      out.returns.push({ job, cancelled: mine.length, changed: mine.length > 0 });
+      continue;
+    }
+    if (!ref) { fail('반품 번호를 확인하세요'); continue; }
+    if (store.table('InboxReturn').some((r) => r.ref === ref)) { out.returns.push({ job, ref, changed: false }); continue; }
+    const date = clean(c.return_date), qty = num(c.quantity);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) { fail('반품 날짜를 확인하세요'); continue; }
+    if (!(qty > 0)) { fail('반품 수량을 확인하세요'); continue; }
+    // 이 매입에서 아직 반품하지 않은 수량 (이 반품이 전에 적어 둔 것은 빼고 센다)
+    const left = (p) => (Number(p.quantity) || 0) - store.table('ReturnItem').filter((r) => r.source_purchase_id === p.id && r.inbox_job !== job).reduce((n, r) => n + (Number(r.quantity) || 0), 0);
+    const bought = store.table('PurchaseItem').filter((p) => p.purchase_status !== 'planned');
+    const wanted = clean(c.source_purchase_id);
+    let source = wanted ? bought.find((p) => p.id === wanted) : null;
+    if (!wanted) {
+      const key = readKey(c.part_key) || (clean(c.part_no) || clean(c.product_name) ? partKey(c) : null);
+      const same = bought.filter((p) => partKey(p) === key && clean(p.vendor_name) === clean(c.vendor_name) && clean(p.purchase_date) === clean(c.purchase_date));
+      source = same.find((p) => left(p) + 1e-9 >= qty) || same[0] || null;
+    }
+    if (!source) { fail('원래 매입 기록을 찾지 못했습니다'); continue; }
+    if (date < clean(source.purchase_date)) { fail('매입일(' + clean(source.purchase_date) + ')보다 앞선 날짜로 반품할 수 없습니다'); continue; }
+    const hand = store.table('ReturnItem').find((r) => !r.inbox_job && r.source_purchase_id === source.id && clean(r.return_date) === date && Number(r.quantity) === qty);
+    if (!hand && qty > left(source) + 1e-9) { fail('매입 ' + (Number(source.quantity) || 0) + '개 가운데 반품할 수 있는 수량은 ' + Math.max(0, left(source)) + '개입니다'); continue; }
+    for (const r of mine) store.delete('ReturnItem', r.id);
+    if (!hand) {
+      store.create('ReturnItem', {
+        return_date: date, source_purchase_id: source.id, source_purchase_date: source.purchase_date, part_key: partKey(source),
+        vendor_name: source.vendor_name, part_no: source.part_no || '', manufacturer: source.manufacturer || '', product_name: source.product_name || '',
+        quantity: qty, unit_price: Number(source.unit_price) || 0, memo: clean(c.memo).slice(0, 500),
+        inbox_job: job, inbox_ref: ref, source: clean(req.source).slice(0, 40) || '다른 프로그램',
+      });
+    }
+    store.create('InboxReturn', { ref, job });
+    out.returns.push({ job, ref, changed: !hand || mine.length > 0, ...(hand ? { existed: true } : {}) });
   }
   if (out.errors.length) out.ok = false;
 
